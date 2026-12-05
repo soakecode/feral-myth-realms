@@ -11,4 +11,8 @@ export class EnemySchema extends Schema {
   @type('number') respawnTimer: number = 0;
   @type('string') targetPlayerId: string = '';
   @type('string') animState: string = 'idle';
+
+  // ---- server-only combat state (not synced) ----
+  windupUntil = 0;
+  stunnedUntil = 0;
 }

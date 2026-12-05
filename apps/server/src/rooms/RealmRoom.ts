@@ -208,6 +208,8 @@ export class RealmRoom extends Room<{ state: RealmRoomState }> {
       let latestAimX = player.x;
       let latestAimY = player.y;
       let abilityToUse: AbilityKey | null = null;
+      let blockReq: boolean | null = null;
+      let dodgeReq = false;
 
       for (const input of queue) {
         totalDx += input.dx;
@@ -215,8 +217,43 @@ export class RealmRoom extends Room<{ state: RealmRoomState }> {
         latestAimX = input.aimX;
         latestAimY = input.aimY;
         if (input.abilityKey) abilityToUse = input.abilityKey;
+        if (typeof input.block === 'boolean') blockReq = input.block;
+        if (input.dodge) dodgeReq = true;
       }
       this.inputQueue.set(sessionId, []);
+
+      // Guard: raising it starts the parry window; the client keeps pinging
+      // while held, so a lost release can't leave the guard stuck up.
+      if (blockReq !== null) {
+        if (blockReq && !player.blocking) player.blockStartAt = now;
+        player.blocking = blockReq;
+        if (blockReq) player.lastBlockPing = now;
+      } else if (player.blocking && now - player.lastBlockPing > 450) {
+        player.blocking = false;
+      }
+
+      // Dodge roll: short burst with invulnerability frames.
+      if (dodgeReq && now >= player.dodgeReadyAt && player.energy >= 15) {
+        let ddx = totalDx, ddy = totalDy;
+        if (Math.hypot(ddx, ddy) < 0.01) {
+          ddx = player.direction === 'left' ? -1 : player.direction === 'right' ? 1 : 0;
+          ddy = player.direction === 'up' ? -1 : player.direction === 'down' ? 1 : 0;
+        }
+        const dl = Math.hypot(ddx, ddy) || 1;
+        const steps = 8;
+        for (let i = 0; i < steps; i++) {
+          const tx = clamp(player.x + (ddx / dl) * (150 / steps), 24, WORLD.width - 24);
+          const ty = clamp(player.y + (ddy / dl) * (150 / steps), 24, WORLD.height - 24);
+          if (!isBlocked(tx, player.y, 16)) player.x = tx;
+          if (!isBlocked(player.x, ty, 16)) player.y = ty;
+        }
+        player.energy = clamp(player.energy - 15, 0, player.maxEnergy);
+        player.iframesUntil = now + 380;
+        player.dodgeReadyAt = now + 850;
+        player.blocking = false;
+        player.animState = 'dodge';
+        totalDx = 0; totalDy = 0;
+      }
 
       // Normalize movement + obstacle collision (axis-separated so you slide).
       const len = Math.sqrt(totalDx * totalDx + totalDy * totalDy);
@@ -224,7 +261,7 @@ export class RealmRoom extends Room<{ state: RealmRoomState }> {
         const nx = totalDx / len;
         const ny = totalDy / len;
         const dt = deltaMs / 1000;
-        const step = player.moveSpeed * slowFactorAt(player.x, player.y) * dt;
+        const step = player.moveSpeed * slowFactorAt(player.x, player.y) * dt * (player.blocking ? 0.45 : 1);
         const tryX = clamp(player.x + nx * step, 24, WORLD.width - 24);
         const tryY = clamp(player.y + ny * step, 24, WORLD.height - 24);
         if (!isBlocked(tryX, player.y, 16)) player.x = tryX;
@@ -242,7 +279,7 @@ export class RealmRoom extends Room<{ state: RealmRoomState }> {
       if (abilityToUse === 'basic') {
         const results = this.combat.applyPlayerAttack(sessionId, latestAimX, latestAimY, this.state.players, this.state.enemies, now);
         results.forEach((r) => {
-          this.broadcast(MSG.DAMAGE_EVENT, { targetId: r.targetId, sourceId: sessionId, amount: r.amount, isPlayer: r.isPlayer });
+          this.broadcast(MSG.DAMAGE_EVENT, { targetId: r.targetId, sourceId: sessionId, amount: r.amount, isPlayer: r.isPlayer, crit: r.crit, combo: r.combo });
           if (r.killed && !r.isPlayer) {
             const enemyType = this.state.enemies.get(r.targetId)?.type ?? 'wisp';
             this.awardXp(sessionId, XP_PER_ENEMY_KILL[enemyType] ?? 10);
@@ -289,7 +326,14 @@ export class RealmRoom extends Room<{ state: RealmRoomState }> {
     // Enemy AI tick (walls block creatures)
     const enemyDamage = this.enemyAI.tick(this.state.enemies, this.state.players, deltaMs, now, this.state.structures);
     enemyDamage.forEach((ev) => {
-      this.broadcast(MSG.DAMAGE_EVENT, { targetId: ev.targetId, sourceId: ev.sourceId, amount: ev.amount, isPlayer: true });
+      if (ev.parried) {
+        this.broadcast(MSG.PARRY, { playerId: ev.targetId, enemyId: ev.sourceId });
+        return;
+      }
+      this.broadcast(MSG.DAMAGE_EVENT, {
+        targetId: ev.targetId, sourceId: ev.sourceId, amount: ev.amount, isPlayer: true,
+        blocked: ev.blocked, dodged: ev.dodged,
+      });
     });
 
     // Kingdom soldiers: trained at barracks, they engage nearby creatures.

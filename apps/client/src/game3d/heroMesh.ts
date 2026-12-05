@@ -100,8 +100,7 @@ export function buildHeroMesh(classKey: string, isLocal: boolean, withRing = tru
     }
     const orb = new THREE.Mesh(new THREE.SphereGeometry(5, 16, 12), accent);
     orb.position.set(0, -12, 9);
-    const light = new THREE.PointLight(color, 0.6, 130); light.position.copy(orb.position);
-    armL.add(orb, light);
+    armL.add(orb);
   } else if (classKey === 'wolf_guardian') {
     for (const side of [-1, 1]) {
       const ear = new THREE.Mesh(new THREE.ConeGeometry(4, 13, 8), main);

@@ -10,7 +10,12 @@ interface DamageResult {
   amount: number;
   isPlayer: boolean;
   killed: boolean;
+  crit?: boolean;
+  combo?: number;
 }
+
+/** Basic attacks chain into a 3-hit combo if each follows within this window. */
+const COMBO_WINDOW_MS = 1000;
 
 export class CombatSystem {
   private lastAttackTime: Map<string, number> = new Map();
@@ -25,7 +30,7 @@ export class CombatSystem {
     now: number
   ): DamageResult[] {
     const attacker = players.get(attackerId);
-    if (!attacker || !attacker.isAlive) return [];
+    if (!attacker || !attacker.isAlive || attacker.blocking) return [];
 
     const classDef = CLASS_DEFINITIONS[attacker.classKey as PlayerClass];
     if (!classDef) return [];
@@ -38,28 +43,51 @@ export class CombatSystem {
     attacker.cooldowns.basic = now;
     attacker.animState = 'attack';
 
-    const results: DamageResult[] = [];
-    const range = classDef.stats.attackRange;
-    const dmg = classDef.stats.attackDamage;
+    // Combo chain: 1 → 2 → 3 (finisher), resets if the rhythm breaks.
+    const combo = now - attacker.lastBasicAt <= COMBO_WINDOW_MS ? (attacker.comboStep % 3) + 1 : 1;
+    attacker.comboStep = combo;
+    attacker.lastBasicAt = now;
+    let mult = combo === 3 ? 1.8 : combo === 2 ? 1.15 : 1;
+    let crit = false;
+    if (now < attacker.riposteUntil) { mult *= 2.5; crit = true; attacker.riposteUntil = 0; }
+    const knock = combo === 3 || crit ? 46 : 14;
 
-    // Hit enemies in range toward aim direction
+    const results: DamageResult[] = [];
+    const range = Math.max(classDef.stats.attackRange, 60);
+    // Frontal arc toward the aim point (close-range targets always hit).
+    let ax = aimX - attacker.x, ay = aimY - attacker.y;
+    const alen = Math.hypot(ax, ay);
+    if (alen > 1) { ax /= alen; ay /= alen; } else { ax = 0; ay = 0; }
+    const inArc = (tx: number, ty: number, d: number) => {
+      if (d < 45 || (ax === 0 && ay === 0)) return true;
+      const dot = ((tx - attacker.x) * ax + (ty - attacker.y) * ay) / d;
+      return dot > 0.34; // ~70° half-angle
+    };
+
     enemies.forEach((enemy, eid) => {
       if (!enemy.isAlive) return;
       const dist = distance(attacker.x, attacker.y, enemy.x, enemy.y);
-      if (dist <= range) {
-        const result = this.damageEnemy(enemy, dmg, now);
-        results.push({ targetId: eid, amount: dmg, isPlayer: false, killed: result.killed });
+      if (dist > range || !inArc(enemy.x, enemy.y, dist)) return;
+      const stunned = now < (enemy.stunnedUntil ?? 0);
+      const dmg = Math.round(attacker.attackDamage * mult * (stunned ? 1.5 : 1));
+      const result = this.damageEnemy(enemy, dmg, now);
+      if (!result.killed && dist > 0.1) {
+        enemy.x = clamp(enemy.x + ((enemy.x - attacker.x) / dist) * knock, 50, WORLD.width - 50);
+        enemy.y = clamp(enemy.y + ((enemy.y - attacker.y) / dist) * knock, 50, WORLD.height - 50);
+        if (combo === 3) enemy.windupUntil = 0; // finisher interrupts their swing
       }
+      results.push({ targetId: eid, amount: dmg, isPlayer: false, killed: result.killed, crit: crit || stunned, combo });
     });
 
     // In duel: also hit players (PvP)
     players.forEach((target, tid) => {
       if (tid === attackerId || !target.isAlive) return;
       const dist = distance(attacker.x, attacker.y, target.x, target.y);
-      if (dist <= range) {
-        const result = this.damagePlayer(target, dmg, now);
-        results.push({ targetId: tid, amount: dmg, isPlayer: true, killed: result.killed });
-      }
+      if (dist > range || !inArc(target.x, target.y, dist)) return;
+      if (now < target.iframesUntil) return;
+      const dmg = Math.round(attacker.attackDamage * mult * (target.blocking ? 0.25 : 1));
+      const result = this.damagePlayer(target, dmg, now);
+      results.push({ targetId: tid, amount: dmg, isPlayer: true, killed: result.killed, crit, combo });
     });
 
     return results;

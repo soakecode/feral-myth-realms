@@ -8,6 +8,22 @@ import type { EnemyType, StructureType } from '@fmr/shared';
 import { CombatSystem } from './CombatSystem.js';
 import { blockedByStructure } from './WorldSystem.js';
 
+/** Enemy swings are telegraphed this long before they land (readable, parryable). */
+const WINDUP_MS = 480;
+/** A guard raised within this window before impact is a parry. */
+const PARRY_WINDOW_MS = 260;
+const STUN_MS = 1500;
+const RIPOSTE_MS = 1700;
+
+export interface EnemyHitEvent {
+  sourceId: string;
+  targetId: string;
+  amount: number;
+  blocked?: boolean;
+  parried?: boolean;
+  dodged?: boolean;
+}
+
 const MAP_W = WORLD.width;
 const MAP_H = WORLD.height;
 
@@ -43,8 +59,8 @@ export class EnemyAI {
     deltaMs: number,
     now: number,
     structures?: MapSchema<StructureSchema>
-  ): Array<{ sourceId: string; targetId: string; amount: number }> {
-    const damageEvents: Array<{ sourceId: string; targetId: string; amount: number }> = [];
+  ): EnemyHitEvent[] {
+    const damageEvents: EnemyHitEvent[] = [];
 
     enemies.forEach((enemy, eid) => {
       if (!enemy.isAlive) {
@@ -57,6 +73,13 @@ export class EnemyAI {
 
       const def = ENEMY_DEFINITIONS[enemy.type as EnemyType];
       if (!def) return;
+
+      // Stunned by a parry: helpless, open to a riposte.
+      if (now < enemy.stunnedUntil) {
+        enemy.animState = 'stunned';
+        enemy.windupUntil = 0;
+        return;
+      }
 
       // Find closest alive player
       let closest: { player: PlayerSchema; dist: number; id: string } | null = null;
@@ -87,8 +110,9 @@ export class EnemyAI {
 
       enemy.targetPlayerId = targetId;
 
-      // Move toward player if not in attack range
+      // Move toward player if not in attack range (stepping away cancels a wind-up)
       if (dist > def.attackRange) {
+        enemy.windupUntil = 0;
         const norm = normalize(player.x - enemy.x, player.y - enemy.y);
         const dt = deltaMs / 1000;
         const nx = clamp(enemy.x + norm.x * def.moveSpeed * dt, 50, MAP_W - 50);
@@ -103,15 +127,22 @@ export class EnemyAI {
           enemy.x = clamp(enemy.x + (Math.random() - 0.5) * 20, 50, MAP_W - 50);
           enemy.y = clamp(enemy.y + (Math.random() - 0.5) * 20, 50, MAP_H - 50);
         }
+      } else if (enemy.windupUntil > 0) {
+        // Telegraphed swing: lands when the wind-up ends.
+        if (now >= enemy.windupUntil) {
+          enemy.windupUntil = 0;
+          enemy.animState = 'attack';
+          const dmg = Math.round(def.attackDamage * this.threat);
+          damageEvents.push(this.resolveHit(enemy, eid, player, targetId, dmg, now));
+        } else {
+          enemy.animState = 'windup';
+        }
       } else {
-        // Attack
         const lastAttack = this.lastAttackTime.get(eid) ?? 0;
         if (now - lastAttack >= def.attackCooldownMs) {
           this.lastAttackTime.set(eid, now);
-          enemy.animState = 'attack';
-          const dmg = Math.round(def.attackDamage * this.threat);
-          this.combat.damagePlayer(player, dmg, now);
-          damageEvents.push({ sourceId: eid, targetId, amount: dmg });
+          enemy.windupUntil = now + WINDUP_MS;
+          enemy.animState = 'windup';
         } else {
           enemy.animState = 'idle';
         }
@@ -119,6 +150,37 @@ export class EnemyAI {
     });
 
     return damageEvents;
+  }
+
+  /**
+   * Resolve a landed enemy swing against the player's defence:
+   * dodge i-frames → miss · fresh guard (parry window) → enemy stunned +
+   * riposte window · held guard → 75% reduced · otherwise full damage.
+   */
+  private resolveHit(
+    enemy: EnemySchema,
+    eid: string,
+    player: PlayerSchema,
+    targetId: string,
+    dmg: number,
+    now: number
+  ): EnemyHitEvent {
+    const base = { sourceId: eid, targetId };
+    if (now < player.iframesUntil) return { ...base, amount: 0, dodged: true };
+    if (player.blocking) {
+      if (now - player.blockStartAt <= PARRY_WINDOW_MS) {
+        enemy.stunnedUntil = now + STUN_MS;
+        enemy.animState = 'stunned';
+        player.riposteUntil = now + RIPOSTE_MS;
+        return { ...base, amount: 0, parried: true };
+      }
+      const reduced = Math.max(1, Math.round(dmg * 0.25));
+      player.energy = clamp(player.energy - 6, 0, player.maxEnergy);
+      this.combat.damagePlayer(player, reduced, now);
+      return { ...base, amount: reduced, blocked: true };
+    }
+    this.combat.damagePlayer(player, dmg, now);
+    return { ...base, amount: dmg };
   }
 
   /**
@@ -177,5 +239,7 @@ export class EnemyAI {
     enemy.animState = 'idle';
     enemy.respawnTimer = 0;
     enemy.targetPlayerId = '';
+    enemy.windupUntil = 0;
+    enemy.stunnedUntil = 0;
   }
 }

@@ -96,6 +96,10 @@ export interface PlayerInputPayload {
   aimX: number;
   aimY: number;
   timestamp: number;
+  /** Held guard (true while blocking). */
+  block?: boolean;
+  /** One-shot dodge roll request. */
+  dodge?: boolean;
 }
 
 // ---- Match Result ----

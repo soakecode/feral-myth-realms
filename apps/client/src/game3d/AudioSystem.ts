@@ -7,7 +7,8 @@
 
 export type SfxName =
   | 'attack' | 'ability' | 'hit' | 'hurt' | 'harvest' | 'build'
-  | 'level' | 'perk' | 'horn' | 'die' | 'click' | 'crumble';
+  | 'level' | 'perk' | 'horn' | 'die' | 'click' | 'crumble'
+  | 'dodge' | 'heavy' | 'parry' | 'block' | 'crit';
 
 const MUTE_KEY = 'fmr_muted';
 
@@ -156,6 +157,26 @@ export class AudioSystem {
         this.noiseBurst(t, 0.22, 600, 0.2, 'lowpass');
         break;
       case 'click': this.tone(t, 1250, 1250, 0.03, 'square', 0.12); break;
+      case 'dodge': this.noiseBurst(t, 0.18, 1100, 0.32, 'bandpass'); break;
+      case 'heavy':
+        this.noiseBurst(t, 0.16, 700, 0.6, 'bandpass');
+        this.tone(t, 140, 60, 0.18, 'sawtooth', 0.18);
+        break;
+      case 'block':
+        this.tone(t, 1900, 1500, 0.16, 'square', 0.12);
+        this.tone(t, 2650, 2300, 0.2, 'triangle', 0.1);
+        this.noiseBurst(t, 0.06, 3200, 0.25, 'highpass');
+        break;
+      case 'parry':
+        this.tone(t, 2400, 2100, 0.5, 'triangle', 0.22);
+        this.tone(t, 3300, 3100, 0.45, 'sine', 0.14);
+        this.noiseBurst(t, 0.08, 4000, 0.35, 'highpass');
+        this.tone(t + 0.02, 120, 50, 0.3, 'sine', 0.4);
+        break;
+      case 'crit':
+        this.tone(t, 90, 40, 0.28, 'sine', 0.55);
+        this.noiseBurst(t, 0.14, 500, 0.55, 'lowpass');
+        break;
       case 'crumble':
         this.noiseBurst(t, 0.5, 240, 0.55, 'lowpass');
         this.tone(t, 140, 38, 0.45, 'sawtooth', 0.25);

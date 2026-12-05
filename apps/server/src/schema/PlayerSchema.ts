@@ -38,4 +38,16 @@ export class PlayerSchema extends Schema {
   @type('number') stone: number = 0;
   @type('number') runeShard: number = 0;
   @type(CooldownsSchema) cooldowns: CooldownsSchema = new CooldownsSchema();
+  /** Guard raised (synced so others see the block stance). */
+  @type('boolean') blocking: boolean = false;
+  /** Current combo step 0-3 (synced for client feedback). */
+  @type('number') comboStep: number = 0;
+
+  // ---- server-only combat state (not synced) ----
+  blockStartAt = 0;
+  iframesUntil = 0;
+  riposteUntil = 0;
+  dodgeReadyAt = 0;
+  lastBasicAt = 0;
+  lastBlockPing = 0;
 }

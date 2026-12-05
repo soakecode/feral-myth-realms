@@ -13,6 +13,7 @@ import {
   waveNumberAt, nextWaveAtMs, nightFactor, REPAIR_RANGE,
 } from '@fmr/shared';
 import { AudioSystem } from './AudioSystem.js';
+import { FirstPersonRig } from './firstPerson.js';
 import { buildHeroMesh, CLASS_COLORS } from './heroMesh.js';
 import type { Rig } from './heroMesh.js';
 import { HERO_MODELS, ENEMY_MODELS, ENEMY_MODEL_HEIGHTS, UNIT_MODEL, RUIN_MODELS, instantiateModel, instantiateStatic, preloadModel } from './models.js';
@@ -38,6 +39,18 @@ interface Label {
   last: string;
 }
 
+interface LightSource {
+  obj: THREE.Object3D;
+  y: number;
+  color: number;
+  intensity: number;
+  distance: number;
+  phase: number;
+}
+
+/** Real point lights alive at once (braziers/campfires near you). */
+const LIGHT_POOL_SIZE = 4;
+
 interface Entity {
   group: THREE.Group;
   target: THREE.Vector3;
@@ -49,6 +62,9 @@ interface Entity {
   label?: Label;
   rig?: Rig;
   lastPos?: THREE.Vector3;
+  // combat feedback
+  hitPunch?: number;
+  telegraph?: THREE.Mesh;
   // skeletal-animation state (GLB models)
   mixer?: THREE.AnimationMixer;
   actions?: RiggedActions;
@@ -76,7 +92,13 @@ export class Game3D {
   private fireflyAnim: { base: Float32Array; phase: Float32Array } | null = null;
   private waterMeshes: THREE.Mesh[] = [];
   private foliage: { mesh: THREE.Object3D; sway: number; phase: number }[] = [];
-  private braziers: { light: THREE.PointLight; flame: THREE.Mesh; base: number; phase: number }[] = [];
+  private braziers: { flame: THREE.Mesh; base: number; phase: number }[] = [];
+  // performance: fixed light pool fed by nearby sources
+  private lightPool: THREE.PointLight[] = [];
+  private poolAssign: Array<LightSource | null> = [];
+  private lightSources: LightSource[] = [];
+  private lastPoolSort = -1;
+  private heroTorch: THREE.PointLight | null = null;
   // day/night cycle refs
   private sunLight: THREE.DirectionalLight | null = null;
   private hemiLight: THREE.HemisphereLight | null = null;
@@ -120,16 +142,32 @@ export class Game3D {
   // first-person state
   private yaw = 0;
   private pitch = -0.1;
-  private fpWeapon: THREE.Group | null = null;
-  private fpRight: THREE.Group | null = null;
-  private fpLeft: THREE.Group | null = null;
-  private fpSwing = 0;
+  private fpRig: FirstPersonRig | null = null;
+  // look velocity (for weapon inertia) + camera FX
+  private lastYaw = 0;
+  private lastPitch = 0;
+  private shakeAmt = 0;
+  private fovKick = 0;
+  private hitstopUntil = 0;
+  // combat input + local prediction for feedback
+  private blockHeld = false;
+  private lastSentBlock = false;
+  private dodgeQueued = false;
+  private localCombo = 0;
+  private lastLocalSwing = 0;
+  private riposteUntil = 0;
+  private fpBobT = 0;
+  private localSpeed = 0;
+  private mouseBlock = false;
+  private touchBlock = false;
   private fpBob = 0;
   private lookId: number | null = null;
   private lookLast = { x: 0, y: 0 };
   private lookMoved = 0;
   private lookStart = 0;
   private onLockChange = () => this.handleLockChange();
+  private onWinMouseUp = (e: MouseEvent) => { if (e.button === 2) this.mouseBlock = false; };
+  private onWinBlur = () => { this.mouseBlock = false; this.touchBlock = false; this.keys = {}; };
   private onMouseLook = (e: MouseEvent) => {
     if (this.cameraMode !== 'first' || document.pointerLockElement !== this.renderer.domElement) return;
     this.yaw -= e.movementX * 0.0026;
@@ -187,7 +225,7 @@ export class Game3D {
 
     this.renderer = new THREE.WebGLRenderer({ antialias: this.quality === 'high', preserveDrawingBuffer: true, powerPreference: 'high-performance' });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.quality === 'high' ? 2 : 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.quality === 'high' ? 1.5 : 1.15));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = this.quality === 'high' ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -220,6 +258,8 @@ export class Game3D {
     window.addEventListener('keyup', this.onKeyUp);
     document.addEventListener('pointerlockchange', this.onLockChange);
     document.addEventListener('mousemove', this.onMouseLook);
+    window.addEventListener('mouseup', this.onWinMouseUp);
+    window.addEventListener('blur', this.onWinBlur);
 
     // Warm the model cache: this hero's class, the foes, soldiers and ruins.
     void preloadModel(HERO_MODELS[this.session.classKey] ?? HERO_MODELS.stag_druid);
@@ -253,7 +293,7 @@ export class Game3D {
     sun.shadow.camera.far = 5400;
     sun.shadow.bias = -0.0006;
     const scam = sun.shadow.camera as THREE.OrthographicCamera;
-    const s = 1500; scam.left = -s; scam.right = s; scam.top = s; scam.bottom = -s; scam.updateProjectionMatrix();
+    const s = 720; scam.left = -s; scam.right = s; scam.top = s; scam.bottom = -s; scam.updateProjectionMatrix();
     sun.target.position.set(WORLD.sanctum.x, 0, WORLD.sanctum.y);
     this.scene.add(sun, sun.target);
     const rim = new THREE.DirectionalLight(0x79a8ff, 0.78);
@@ -327,6 +367,7 @@ export class Game3D {
     this.scatterForest();
     this.scatterGrass();
     if (hi) this.scatterCrystals();
+    this.setupLightPool();
     this.addBraziers();
     this.buildAtmosphere();
   }
@@ -491,19 +532,75 @@ export class Game3D {
       bowl.position.y = 36 * scale; g.add(bowl);
       const flame = new THREE.Mesh(new THREE.ConeGeometry(6 * scale, 18 * scale, 7), new THREE.MeshBasicMaterial({ color: 0xff8a2a, transparent: true, opacity: 0.95 }));
       flame.position.y = 47 * scale; g.add(flame);
-      const light = new THREE.PointLight(0xff7e2c, 2.3, 380 * scale, 1.7); light.position.set(0, 48 * scale, 0); g.add(light);
+      const halo = this.glow(0xff8a3a, 70 * scale, 0.55);
+      halo.position.y = 48 * scale; g.add(halo);
       g.position.set(x, 0, z); this.scene.add(g);
-      this.braziers.push({ light, flame, base: 2.3, phase: Math.random() * Math.PI * 2 });
+      const phase = Math.random() * Math.PI * 2;
+      this.braziers.push({ flame, base: 2.3, phase });
+      // Real light comes from the shared pool when this brazier is near you.
+      this.lightSources.push({ obj: g, y: 48 * scale, color: 0xff7e2c, intensity: 2.4, distance: 380 * scale, phase });
     };
     const n = 8;
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2;
       place(WORLD.sanctum.x + Math.cos(a) * (WORLD.sanctum.r - 26), WORLD.sanctum.y + Math.sin(a) * (WORLD.sanctum.r - 26));
     }
-    if (this.quality === 'high') {
-      for (const o of OBSTACLES) {
-        if (o.kind === 'ruin' && Math.random() > 0.72) place(o.x + 34, o.y + 30, 0.9);
-      }
+    for (const o of OBSTACLES) {
+      if (o.kind === 'ruin' && Math.random() > 0.72) place(o.x + 34, o.y + 30, 0.9);
+    }
+  }
+
+  /** Cheap additive halo: reads as light without the per-fragment light cost. */
+  private glow(color: number, size: number, opacity = 0.7): THREE.Sprite {
+    if (!this.glowTex) this.glowTex = this.makeGlowTexture();
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: this.glowTex, color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending,
+    }));
+    s.scale.setScalar(size);
+    return s;
+  }
+
+  /**
+   * Fixed pool of real point lights (count never changes → no shader
+   * recompiles) assigned to the light sources nearest to the camera focus.
+   */
+  private setupLightPool() {
+    for (let i = 0; i < LIGHT_POOL_SIZE; i++) {
+      const l = new THREE.PointLight(0xff7e2c, 0, 300, 1.7);
+      this.scene.add(l);
+      this.lightPool.push(l);
+      this.poolAssign.push(null);
+    }
+    this.heroTorch = new THREE.PointLight(0xffb46a, 1.9, 340, 1.6);
+    this.scene.add(this.heroTorch);
+  }
+
+  private updateLightPool(time: number) {
+    if (time - this.lastPoolSort > 0.25) {
+      this.lastPoolSort = time;
+      const fx = this.camTarget.x, fz = this.camTarget.z;
+      const live = this.lightSources.filter((s) => s.obj.parent);
+      this.lightSources = live;
+      const ranked = live
+        .map((s) => ({ s, d: (s.obj.position.x - fx) ** 2 + (s.obj.position.z - fz) ** 2 }))
+        .sort((a, b) => a.d - b.d)
+        .slice(0, LIGHT_POOL_SIZE);
+      for (let i = 0; i < LIGHT_POOL_SIZE; i++) this.poolAssign[i] = ranked[i]?.s ?? null;
+    }
+    for (let i = 0; i < LIGHT_POOL_SIZE; i++) {
+      const l = this.lightPool[i];
+      const src = this.poolAssign[i];
+      if (!src) { l.intensity = 0; continue; }
+      l.position.set(src.obj.position.x, src.y, src.obj.position.z);
+      l.color.setHex(src.color);
+      l.distance = src.distance;
+      const f = 0.8 + Math.sin(time * 11 + src.phase) * 0.12 + Math.sin(time * 23 + src.phase) * 0.06;
+      l.intensity = src.intensity * f * (1 + 0.5 * this.curNight);
+    }
+    const me = this.players.get(this.localId);
+    if (this.heroTorch && me) {
+      this.heroTorch.position.set(me.group.position.x, me.group.position.y + 62, me.group.position.z);
+      this.heroTorch.intensity = (1.6 + 0.6 * this.curNight) * (0.92 + Math.sin(time * 9.3) * 0.08);
     }
   }
 
@@ -517,13 +614,33 @@ export class Game3D {
       );
       composer.addPass(bloom);
       composer.addPass(new OutputPass());
+      // Cinematic grade (stylized dark-fantasy look): teal-cold shadows, warm
+      // highlights, a touch more contrast and saturation, lifted blacks.
+      composer.addPass(new ShaderPass({
+        uniforms: { tDiffuse: { value: null } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+        fragmentShader: [
+          'uniform sampler2D tDiffuse; varying vec2 vUv;',
+          'void main(){',
+          '  vec3 c = texture2D(tDiffuse, vUv).rgb;',
+          '  c = (c - 0.5) * 1.1 + 0.5;',
+          '  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));',
+          '  vec3 cold = vec3(0.84, 0.97, 1.07);',
+          '  vec3 warm = vec3(1.08, 1.0, 0.86);',
+          '  c *= mix(cold, warm, smoothstep(0.12, 0.78, l));',
+          '  c = mix(vec3(l), c, 1.18);',
+          '  c = c * 0.97 + 0.018;',
+          '  gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);',
+          '}',
+        ].join(String.fromCharCode(10)),
+      }));
       // Light vignette for focus without hiding edge UI or terrain on phones.
       composer.addPass(new ShaderPass({
         uniforms: { tDiffuse: { value: null }, strength: { value: 0.82 } },
         vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
         fragmentShader: 'uniform sampler2D tDiffuse; uniform float strength; varying vec2 vUv; void main(){ vec4 c=texture2D(tDiffuse,vUv); vec2 d=vUv-0.5; float v=clamp(1.0-dot(d,d)*strength,0.0,1.0); v=pow(v,1.15); gl_FragColor=vec4(c.rgb*mix(0.74,1.0,v),c.a); }',
       }));
-      composer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      composer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
       composer.setSize(window.innerWidth, window.innerHeight);
       this.composer = composer;
     } catch (err) {
@@ -865,7 +982,7 @@ export class Game3D {
         cryst.scale.y = 1.7;
         g.add(cryst);
       }
-      const light = new THREE.PointLight(hue, 0.5, 220); light.position.y = 26; g.add(light);
+      const halo = this.glow(hue, 90, 0.5); halo.position.y = 26; g.add(halo);
       g.position.set(x, 0, z);
       this.scene.add(g);
     }
@@ -929,7 +1046,7 @@ export class Game3D {
         g.add(mote);
       }
       g.add(core, flame, halo);
-      const light = new THREE.PointLight(color, 0.9, 210); light.position.y = 36; g.add(light);
+      const glowS = this.glow(color, 80, 0.6); glowS.position.y = 36; g.add(glowS);
     } else if (type === 'bramble_beast') {
       const bodyMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).offsetHSL(0, 0.06, 0.12), emissive: 0x233915, emissiveIntensity: 0.16, roughness: 0.94 });
       const body = new THREE.Mesh(new THREE.DodecahedronGeometry(24, 0), bodyMat);
@@ -1040,7 +1157,7 @@ export class Game3D {
         const shard = new THREE.Mesh(new THREE.OctahedronGeometry(5, 0), cmat);
         shard.position.set(Math.cos(a) * 10, 12, Math.sin(a) * 10); shard.scale.y = 1.6; g.add(shard);
       }
-      const light = new THREE.PointLight(info.color, 0.6, 140); light.position.y = 24; g.add(light);
+      const halo = this.glow(info.color, 64, 0.55); halo.position.y = 24; g.add(halo);
     }
     const marker = new THREE.Mesh(new THREE.ConeGeometry(5, 18, 5),
       new THREE.MeshBasicMaterial({ color: info.color, transparent: true, opacity: 0.85 }));
@@ -1088,7 +1205,7 @@ export class Game3D {
       stones.rotation.x = -Math.PI / 2; stones.position.y = 4;
       const fire = new THREE.Mesh(new THREE.ConeGeometry(11, 30, 8), new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.9 }));
       fire.position.y = 18; fire.name = 'fire';
-      const light = new THREE.PointLight(def.color, 1.2, def.radius); light.position.y = 24; g.add(light);
+      const halo = this.glow(def.color, 80, 0.6); halo.position.y = 24; g.add(halo); this.lightSources.push({ obj: g, y: 26, color: def.color, intensity: 2.2, distance: def.radius * 1.4, phase: Math.random() * 6 });
       g.add(stones, fire);
       // soft heal-radius ring
       const aura = new THREE.Mesh(new THREE.RingGeometry(def.radius - 4, def.radius, 40), new THREE.MeshBasicMaterial({ color: def.color, transparent: true, opacity: 0.12, side: THREE.DoubleSide }));
@@ -1123,7 +1240,7 @@ export class Game3D {
       door.position.set(0, 11, 24); g.add(door);
       const beacon = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 90, 8), new THREE.MeshBasicMaterial({ color: 0x9fd6ff, transparent: true, opacity: 0.32 }));
       beacon.position.y = 78; g.add(beacon);
-      const light = new THREE.PointLight(0xffe0a0, 0.9, 220); light.position.set(0, 26, 0); g.add(light);
+      const halo = this.glow(0xffe0a0, 70, 0.45); halo.position.set(0, 26, 0); g.add(halo);
       const aura = new THREE.Mesh(new THREE.RingGeometry(def.radius - 4, def.radius, 48), new THREE.MeshBasicMaterial({ color: 0x9fd6ff, transparent: true, opacity: 0.07, side: THREE.DoubleSide }));
       aura.rotation.x = -Math.PI / 2; aura.position.y = 1; g.add(aura);
     } else {
@@ -1131,7 +1248,7 @@ export class Game3D {
       pole.position.y = 35; pole.castShadow = true;
       const top = new THREE.Mesh(new THREE.OctahedronGeometry(16, 0), new THREE.MeshStandardMaterial({ color: def.color, emissive: def.color, emissiveIntensity: 0.7 }));
       top.position.y = 78;
-      const light = new THREE.PointLight(def.color, 1, 240); light.position.y = 78; g.add(light);
+      const halo = this.glow(def.color, 90, 0.6); halo.position.y = 78; g.add(halo);
       g.add(pole, top);
     }
     return g;
@@ -1145,7 +1262,7 @@ export class Game3D {
     ring.rotation.x = -Math.PI / 2; ring.position.y = 9;
     const pillar = new THREE.Mesh(new THREE.CylinderGeometry(9, 9, 120, 16), new THREE.MeshStandardMaterial({ color: 0xffe082, emissive: 0xffc400, emissiveIntensity: 0.7, transparent: true, opacity: 0.5 }));
     pillar.position.y = 64;
-    const light = new THREE.PointLight(0xffd76a, 1, 360); light.position.y = 60; g.add(light);
+    const halo = this.glow(0xffd76a, 150, 0.5); halo.position.y = 60; g.add(halo);
     g.add(base, ring, pillar);
     return { group: g, pillar };
   }
@@ -1197,12 +1314,7 @@ export class Game3D {
         new THREE.MeshBasicMaterial({ color: isLocal ? 0xffe082 : color, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
       );
       ring.rotation.x = -Math.PI / 2; ring.position.y = 1; group.add(ring);
-      if (isLocal) {
-        // Hero torch: a warm pool of light that travels with you (Diablo mood).
-        const torch = new THREE.PointLight(0xffb46a, 1.9, 340, 1.6);
-        torch.position.set(0, 62, 0);
-        group.add(torch);
-      }
+      // (the hero torch is a persistent pool light that follows the local player)
       const label = this.makeLabel();
       label.sprite.position.set(0, 66, 0);
       group.add(label.sprite);
@@ -1369,15 +1481,61 @@ export class Game3D {
     this.room.onMessage(MSG.PLAYER_JOINED, (d: { playerId: string; roomCode?: string }) => {
       if (d.playerId === this.localId && d.roomCode) this.roomCode = d.roomCode;
     });
-    this.room.onMessage(MSG.DAMAGE_EVENT, (d: { targetId: string; amount: number; isPlayer: boolean }) => {
-      this.showDamageFeedback(d.targetId, d.amount, d.isPlayer);
+    this.room.onMessage(MSG.DAMAGE_EVENT, (d: {
+      sourceId?: string; targetId: string; amount: number; isPlayer: boolean;
+      crit?: boolean; combo?: number; blocked?: boolean; dodged?: boolean;
+    }) => {
       const target = d.isPlayer ? this.players.get(d.targetId) : this.enemies.get(d.targetId);
+      const now = performance.now();
+      const toMe = d.isPlayer && d.targetId === this.localId;
+      const byMe = d.sourceId === this.localId;
+      if (toMe && d.dodged) { this.floatText(target, 'ESQUIVA', '#9fe3ff', 15); return; }
+      if (toMe && d.blocked) {
+        this.audio.sfx('block');
+        this.shakeAmt = Math.max(this.shakeAmt, 0.25);
+        if (target) { const p = target.group.position; this.spawnBurst(p.x, 46, p.z, 0xfff2c0, 14, 160, 3, 0.35); }
+        this.floatText(target, 'BLOQUEO −' + d.amount, '#ffe7a8', 14);
+        return;
+      }
+      if (d.amount <= 0) return;
+      this.showDamageFeedback(d.targetId, d.amount, d.isPlayer);
       if (target) {
         const p = target.group.position;
-        this.spawnBurst(p.x, 42, p.z, d.isPlayer ? 0xff5a4a : 0xffd24a, 10, 95, 5, 0.55);
+        this.spawnBurst(p.x, 42, p.z, d.isPlayer ? 0xff5a4a : (d.crit ? 0xffffff : 0xffd24a), d.crit ? 22 : 10, d.crit ? 150 : 95, 5, 0.55);
+        if (!d.isPlayer) target.hitPunch = d.crit || d.combo === 3 ? 1.4 : 1;
       }
-      if (d.isPlayer && d.targetId === this.localId) this.audio.sfx('hurt');
-      else if (!d.isPlayer) this.audio.sfx('hit');
+      if (toMe) {
+        this.audio.sfx('hurt');
+        this.shakeAmt = Math.max(this.shakeAmt, 0.6);
+        this.hitstopUntil = now + 60;
+        this.flashOverlay('dmgvig3d');
+      } else if (!d.isPlayer) {
+        if (byMe) {
+          this.hitstopUntil = now + (d.crit ? 130 : d.combo === 3 ? 100 : 65);
+          this.shakeAmt = Math.max(this.shakeAmt, d.crit ? 0.7 : d.combo === 3 ? 0.5 : 0.22);
+          this.audio.sfx(d.crit || d.combo === 3 ? 'crit' : 'hit');
+          const cross = document.getElementById('cross3d');
+          if (cross) { cross.classList.remove('hit'); void cross.offsetWidth; cross.classList.add('hit'); }
+        } else this.audio.sfx('hit');
+      }
+      const label = (d.crit ? '¡CRÍTICO! ' : d.combo === 3 ? 'REMATE ' : '') + d.amount;
+      this.floatText(target, label, toMe || d.isPlayer ? '#ff6a5a' : d.crit ? '#ffffff' : '#ffd24a', d.crit || d.combo === 3 ? 20 : 15);
+    });
+    this.room.onMessage(MSG.PARRY, (d: { playerId: string; enemyId: string }) => {
+      const enemy = this.enemies.get(d.enemyId);
+      if (enemy) {
+        const p = enemy.group.position;
+        this.spawnBurst(p.x, 48, p.z, 0xfff7d0, 26, 190, 4, 0.45);
+        enemy.hitPunch = 1.5;
+        this.floatText(enemy, 'ATURDIDO', '#9fd3ff', 15);
+      }
+      if (d.playerId !== this.localId) return;
+      this.audio.sfx('parry');
+      this.hitstopUntil = performance.now() + 180;
+      this.shakeAmt = Math.max(this.shakeAmt, 0.45);
+      this.riposteUntil = performance.now() + 1700;
+      this.flashOverlay('flash3d');
+      this.showToast('⚔ ¡PARADA! Contraataca ahora');
     });
     this.room.onMessage(MSG.ENEMY_DIED, (d: { killerId: string; enemyType?: string }) => {
       this.audio.sfx('die');
@@ -1514,6 +1672,7 @@ export class Game3D {
         this.confirmBuild();
         return;
       }
+      if (e.button === 2 && !this.buildMode) { this.mouseBlock = true; e.preventDefault(); return; }
       if (this.cameraMode === 'first') {
         const locked = document.pointerLockElement === canvas;
         const coarse = window.matchMedia?.('(pointer: coarse)').matches || e.pointerType === 'touch';
@@ -1532,7 +1691,7 @@ export class Game3D {
       // Left/primary click (or tap): clicking an enemy attacks it, a resource
       // harvests it (walking into range first); empty ground just moves.
       // Right-click is a direct attack.
-      if (e.button === 2) { this.queueBasicAttack(); return; }
+      if (e.button === 2) return;
       const picked = this.pickAt(e);
       if (picked?.kind === 'enemy') {
         this.pendingAction = { kind: 'attack', id: picked.id };
@@ -1548,6 +1707,7 @@ export class Game3D {
       }
     });
     canvas.addEventListener('pointerup', (e) => {
+      if (e.button === 2) { this.mouseBlock = false; return; }
       if (this.cameraMode === 'first' && this.lookId === e.pointerId) {
         // quick tap/click = attack — unless this click just captured the mouse
         if (document.pointerLockElement !== canvas && this.lookMoved < 12 && performance.now() - this.lookStart < 320) {
@@ -1588,8 +1748,12 @@ export class Game3D {
     this.pendingAction = null;
     this.clearMoveTarget();
     this.cancelBuild();
-    this.buildFpWeapon();
-    if (this.fpWeapon) this.fpWeapon.visible = true;
+    if (!this.fpRig) {
+      this.fpRig = new FirstPersonRig(this.session.classKey);
+      this.camera.add(this.fpRig.root);
+    }
+    this.fpRig.setVisible(true);
+    this.lastYaw = this.yaw; this.lastPitch = this.pitch;
     this.setLocalMeshHidden(true);
     const cross = document.getElementById('cross3d');
     if (cross) cross.style.display = 'block';
@@ -1598,7 +1762,7 @@ export class Game3D {
       // Browsers may deny pointer lock from a keypress — the first click will
       // capture it; until then drag-look works as a fallback.
       this.tryPointerLock();
-      this.showToast('1ª persona: clic para capturar el ratón · WASD moverte · V cambia vista');
+      this.showToast('1ª persona: clic captura el ratón · WASD · clic izq. atacar · clic der. bloquear · Espacio esquivar');
     }
   }
 
@@ -1611,7 +1775,7 @@ export class Game3D {
 
   private exitFirstPerson() {
     if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock?.();
-    if (this.fpWeapon) this.fpWeapon.visible = false;
+    this.fpRig?.setVisible(false);
     this.setLocalMeshHidden(false);
     const cross = document.getElementById('cross3d');
     if (cross) cross.style.display = 'none';
@@ -1626,85 +1790,6 @@ export class Game3D {
     me.group.traverse((o) => {
       if ((o as THREE.Mesh).isMesh || (o as THREE.Sprite).isSprite) o.visible = !hidden;
     });
-  }
-
-  /** First-person rig: right arm wields the class weapon, left holds a torch. */
-  private buildFpWeapon() {
-    if (this.fpWeapon) return;
-    const key = this.session.classKey;
-    const color = CLASS_COLORS[key] ?? 0xffffff;
-    const container = new THREE.Group();
-    const skin = new THREE.MeshStandardMaterial({ color: 0xd8b890, roughness: 0.85 });
-    const sleeve = new THREE.MeshStandardMaterial({ color: new THREE.Color(color).multiplyScalar(0.42), roughness: 0.92 });
-    const wood = new THREE.MeshStandardMaterial({ color: 0x6a4a2c, roughness: 0.9 });
-    const metal = new THREE.MeshStandardMaterial({ color: 0xc8d4de, roughness: 0.35, metalness: 0.5 });
-    const glow = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.6, roughness: 0.3 });
-
-    const mkArm = (side: 1 | -1): THREE.Group => {
-      const arm = new THREE.Group();
-      const fore = new THREE.Mesh(new THREE.CapsuleGeometry(1.5, 7.5, 4, 12), sleeve);
-      fore.rotation.x = -1.05;
-      fore.rotation.z = side * 0.18;
-      fore.position.set(side * 0.4, -2.2, 2.6);
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(1.8, 14, 10), skin);
-      hand.position.set(0, 1.4, -1.4);
-      arm.add(fore, hand);
-      arm.position.set(side * 8, -8.2, -16);
-      container.add(arm);
-      return arm;
-    };
-    this.fpRight = mkArm(1);
-    this.fpLeft = mkArm(-1);
-
-    // class weapon in the right hand
-    const weapon = new THREE.Group();
-    if (key === 'wolf_guardian') {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(1.2, 13, 1.8), metal);
-      blade.position.y = 9.5;
-      const guard = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.9, 2.2), metal);
-      guard.position.y = 3.2;
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 4, 8), wood);
-      grip.position.y = 1;
-      weapon.add(blade, guard, grip);
-    } else if (key === 'fox_trickster') {
-      const blade = new THREE.Mesh(new THREE.ConeGeometry(1.1, 9, 8), metal);
-      blade.position.y = 7.5;
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.7, 3.6, 8), wood);
-      grip.position.y = 1.4;
-      weapon.add(blade, grip);
-    } else {
-      const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.75, 16, 9), wood);
-      staff.position.y = 5;
-      const gem = new THREE.Mesh(new THREE.OctahedronGeometry(1.7, 1), glow);
-      gem.position.y = 13.6;
-      const gemLight = new THREE.PointLight(color, 0.5, 60);
-      gemLight.position.y = 13.6;
-      weapon.add(staff, gem, gemLight);
-    }
-    weapon.position.set(0, 1.6, -1.4);
-    weapon.rotation.set(0.3, 0, -0.08);
-    this.fpRight.add(weapon);
-
-    // torch in the left hand — your travelling pool of light made visible
-    const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 8, 8), wood);
-    stick.position.set(0, 4.4, -1.4);
-    stick.rotation.z = 0.1;
-    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.75, 1.6, 8), new THREE.MeshStandardMaterial({ color: 0x3a322a, roughness: 1 }));
-    cap.position.set(0, 8.2, -1.4);
-    const flame = new THREE.Mesh(
-      new THREE.ConeGeometry(1.3, 4.2, 8),
-      new THREE.MeshBasicMaterial({ color: 0xff9a3a, transparent: true, opacity: 0.95 })
-    );
-    flame.name = 'fpflame';
-    flame.position.set(0, 10.4, -1.4);
-    const torchLight = new THREE.PointLight(0xffb46a, 0.85, 90, 1.4);
-    torchLight.name = 'fptorchlight';
-    torchLight.position.set(0, 10.4, -1.4);
-    this.fpLeft.add(stick, cap, flame, torchLight);
-
-    container.visible = false;
-    this.fpWeapon = container;
-    this.camera.add(container);
   }
 
   private handleLockChange() {
@@ -1809,8 +1894,10 @@ export class Game3D {
   }
 
   private handleKey(code: string, down: boolean) {
+    const wasDown = !!this.keys[code];
     this.keys[code] = down;
     if (!down) return;
+    if ((code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') && !wasDown) { this.dodgeQueued = true; return; }
     this.audio.ensure();
     if (code === 'KeyM') { const m = this.audio.toggleMute(); this.showToast(m ? '🔇 Sonido silenciado (M)' : '🔊 Sonido activado'); return; }
     if (code === 'Escape' && this.settingsOpen) this.closeSettings();
@@ -1909,22 +1996,34 @@ export class Game3D {
       }
     }
 
-    let abilityKey: AbilityKey | null = null;
-    if (this.queuedAbility) { abilityKey = this.queuedAbility; this.queuedAbility = null; }
-    else if (this.keys['KeyJ'] || this.keys['Space'] || forcedAttack) abilityKey = 'basic';
-    else if (this.keys['KeyQ']) abilityKey = 'q';
-    else if (this.keys['KeyE']) abilityKey = 'e';
-    else if (this.keys['KeyR']) abilityKey = 'r';
+    // Guard (hold): right mouse, X / Ctrl, or the touch shield. Dodge: Space/Shift.
+    const block = this.mouseBlock || this.touchBlock || !!this.keys['KeyX'] || !!this.keys['ControlLeft'];
+    this.blockHeld = block;
+    const dodge = this.dodgeQueued;
+    this.dodgeQueued = false;
 
-    if (dx === 0 && dy === 0 && abilityKey === null) return null;
+    let abilityKey: AbilityKey | null = null;
+    if (!block) {
+      if (this.queuedAbility) { abilityKey = this.queuedAbility; this.queuedAbility = null; }
+      else if (this.keys['KeyJ'] || forcedAttack) abilityKey = 'basic';
+      else if (this.keys['KeyQ']) abilityKey = 'q';
+      else if (this.keys['KeyE']) abilityKey = 'e';
+      else if (this.keys['KeyR']) abilityKey = 'r';
+    } else {
+      this.queuedAbility = null;
+    }
+
+    const blockChanged = block !== this.lastSentBlock;
+    if (dx === 0 && dy === 0 && abilityKey === null && !block && !blockChanged && !dodge) return null;
+    this.lastSentBlock = block;
+    if (dodge) { this.fpRig?.dodge(); this.fovKick = 1; this.audio.sfx('dodge'); }
     if (abilityKey) {
       const me = this.players.get(this.localId);
       if (me?.rig) me.rig.attack = 1;
-      if (this.cameraMode === 'first') this.fpSwing = 1;
-      const nowMs = performance.now();
-      if (nowMs - this.lastAbilitySfx > 380) {
-        this.lastAbilitySfx = nowMs;
-        this.audio.sfx(abilityKey === 'basic' ? 'attack' : 'ability');
+      if (abilityKey === 'basic') this.predictSwing();
+      else {
+        const nowMs = performance.now();
+        if (nowMs - this.lastAbilitySfx > 380) { this.lastAbilitySfx = nowMs; this.audio.sfx('ability'); }
       }
     }
     // FP aims everything at the crosshair; otherwise damage abilities auto-aim
@@ -1932,7 +2031,24 @@ export class Game3D {
     const aim = this.cameraMode === 'first' ? this.aim
       : abilityKey === 'e' ? this.aim
       : abilityKey ? this.autoAim() : this.aim;
-    return { seq: this.seq++, dx, dy, abilityKey, aimX: aim.x, aimY: aim.z, timestamp: Date.now() };
+    return { seq: this.seq++, dx, dy, abilityKey, aimX: aim.x, aimY: aim.z, timestamp: Date.now(), block, dodge };
+  }
+
+  /**
+   * Local swing prediction: the viewmodel/sound fire immediately (no network
+   * wait), gated by the class cooldown, advancing the same 1-2-3 combo rhythm
+   * the server uses.
+   */
+  private predictSwing() {
+    const def = CLASS_DEFINITIONS[this.session.classKey as PlayerClass];
+    const cd = def?.stats.attackCooldownMs ?? 600;
+    const now = performance.now();
+    if (now - this.lastLocalSwing < cd) return;
+    this.localCombo = now - this.lastLocalSwing <= 1000 ? (this.localCombo % 3) + 1 : 1;
+    this.lastLocalSwing = now;
+    this.fpRig?.attack(this.localCombo);
+    this.audio.sfx(this.localCombo === 3 ? 'heavy' : 'attack');
+    if (this.cameraMode === 'first') this.shakeAmt = Math.max(this.shakeAmt, this.localCombo === 3 ? 0.35 : 0.12);
   }
 
   private clearMoveTarget() {
@@ -1997,6 +2113,44 @@ export class Game3D {
     return me.group.position.clone().add(dir);
   }
 
+  /** Restart a CSS one-shot animation on a full-screen overlay. */
+  private flashOverlay(id: string) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+  }
+
+  /** Floating combat text projected from a world entity, rising and fading. */
+  private floatText(target: Entity | undefined, text: string, color: string, size: number) {
+    const hud = document.getElementById('game-hud3d');
+    if (!target || !hud) return;
+    const el = document.createElement('div');
+    el.className = 'ftext3d';
+    el.textContent = text;
+    el.style.color = color;
+    el.style.fontSize = size + 'px';
+    hud.appendChild(el);
+    const start = performance.now();
+    const jitter = (Math.random() - 0.5) * 30;
+    const v = new THREE.Vector3();
+    const step = () => {
+      const t = (performance.now() - start) / 850;
+      if (this.disposed || t >= 1) { el.remove(); return; }
+      v.copy(target.group.position); v.y += 62 + t * 30;
+      v.project(this.camera);
+      if (v.z > 1) { el.style.opacity = '0'; }
+      else {
+        const x = (v.x * 0.5 + 0.5) * window.innerWidth + jitter;
+        const y = (-v.y * 0.5 + 0.5) * window.innerHeight;
+        const pop = t < 0.12 ? 1 + (0.12 - t) * 4 : 1;
+        el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%,-50%) scale(' + pop.toFixed(2) + ')';
+        el.style.opacity = String(t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3);
+      }
+      requestAnimationFrame(step);
+    };
+    step();
+  }
+
   private showDamageFeedback(targetId: string, amount: number, isPlayer: boolean) {
     const target = isPlayer ? this.players.get(targetId) : this.enemies.get(targetId);
     if (!target) return;
@@ -2032,14 +2186,45 @@ export class Game3D {
       e.animName = desired;
     }
     if (e.actions.walk && moving) e.actions.walk.timeScale = clamp(speed / 150, 0.7, 1.8);
-    if (e.serverAnim === 'attack' && e.actions.attack) {
+    // Enemies start their swing on the wind-up, so the animation IS the warning.
+    if ((e.serverAnim === 'attack' || e.serverAnim === 'windup') && e.actions.attack) {
       const nowMs = performance.now();
       if (nowMs - (e.lastAttackPlay ?? 0) > 650) {
         e.lastAttackPlay = nowMs;
         e.actions.attack.reset().fadeIn(0.06).play();
       }
     }
-    e.mixer.update(dt);
+    // dazed after a parry: everything plays in slow motion
+    e.mixer.update(e.serverAnim === 'stunned' ? dt * 0.25 : dt);
+  }
+
+  /** Red pulsing ring while an enemy winds up a swing; gold spin when stunned. */
+  private updateTelegraph(e: Entity, time: number) {
+    const anim = e.serverAnim;
+    const show = anim === 'windup' || anim === 'stunned';
+    if (!show) { if (e.telegraph) e.telegraph.visible = false; return; }
+    if (!e.telegraph) {
+      e.telegraph = new THREE.Mesh(
+        new THREE.RingGeometry(20, 27, 32),
+        new THREE.MeshBasicMaterial({ color: 0xff3b2f, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
+      );
+      e.telegraph.rotation.x = -Math.PI / 2;
+      e.telegraph.position.y = 1.5;
+      e.group.add(e.telegraph);
+    }
+    const mat = e.telegraph.material as THREE.MeshBasicMaterial;
+    e.telegraph.visible = true;
+    if (anim === 'windup') {
+      mat.color.setHex(0xff3b2f);
+      const k = 1 + Math.sin(time * 26) * 0.12;
+      e.telegraph.scale.set(k, k, 1);
+      mat.opacity = 0.65 + Math.sin(time * 26) * 0.25;
+    } else {
+      mat.color.setHex(0xffd24a);
+      e.telegraph.rotation.z = time * 4;
+      e.telegraph.scale.set(1.1, 1.1, 1);
+      mat.opacity = 0.75;
+    }
   }
 
   private animateRig(e: Entity, dt: number, time: number) {
@@ -2164,8 +2349,6 @@ export class Game3D {
     }
     for (const b of this.braziers) {
       const f = 0.78 + Math.sin(time * 11 + b.phase) * 0.13 + Math.sin(time * 23 + b.phase) * 0.06;
-      // braziers burn brighter under night skies
-      b.light.intensity = b.base * f * (1 + 0.5 * this.curNight);
       const sc = 0.85 + f * 0.3;
       b.flame.scale.set(sc, 1 + (f - 0.8) * 1.7, sc);
     }
@@ -2215,25 +2398,44 @@ export class Game3D {
       }
     });
 
-    this.players.forEach((e) => {
-      e.group.position.lerp(e.target, 1 - Math.pow(0.0001, dt));
-      e.group.rotation.y = lerpAngle(e.group.rotation.y, e.faceTarget, 1 - Math.pow(0.001, dt));
-      this.animateRig(e, dt, time);
+    // Hitstop: on a solid hit the world's animation freezes for a few frames
+    // (camera + input keep running) — the single biggest "weight" trick.
+    const animDt = performance.now() < this.hitstopUntil ? dt * 0.04 : dt;
+
+    this.players.forEach((e, id) => {
+      const ox = e.group.position.x, oz = e.group.position.z;
+      e.group.position.lerp(e.target, 1 - Math.pow(0.0001, animDt));
+      if (id === this.localId) {
+        const sp = Math.hypot(e.group.position.x - ox, e.group.position.z - oz) / Math.max(dt, 0.001);
+        this.localSpeed += (sp - this.localSpeed) * Math.min(1, dt * 10);
+      }
+      e.group.rotation.y = lerpAngle(e.group.rotation.y, e.faceTarget, 1 - Math.pow(0.001, animDt));
+      this.animateRig(e, animDt, time);
     });
     this.enemies.forEach((e) => {
       const oldX = e.group.position.x;
       const oldZ = e.group.position.z;
-      e.group.position.lerp(e.target, 1 - Math.pow(0.0006, dt));
+      e.group.position.lerp(e.target, 1 - Math.pow(0.0006, animDt));
       const dx = e.group.position.x - oldX;
       const dz = e.group.position.z - oldZ;
       if (Math.hypot(dx, dz) > 0.03) e.faceTarget = Math.atan2(dx, dz);
+      this.updateTelegraph(e, time);
+      // impact punch: brief squash when struck
+      if (e.hitPunch && e.hitPunch > 0) {
+        e.hitPunch = Math.max(0, e.hitPunch - dt * 6);
+        const k = e.hitPunch;
+        e.group.scale.set(1 + 0.16 * k, 1 - 0.12 * k, 1 + 0.16 * k);
+      } else if (e.mixer) {
+        e.group.scale.set(1, 1, 1);
+      }
       if (e.mixer) {
         // rigged skeleton: walk/idle/attack clips, face the way it moves
-        e.group.rotation.y = lerpAngle(e.group.rotation.y, e.faceTarget, 1 - Math.pow(0.0012, dt));
+        e.group.rotation.y = lerpAngle(e.group.rotation.y, e.faceTarget, 1 - Math.pow(0.0012, animDt));
         const sp = Math.hypot(dx, dz) / Math.max(dt, 0.001);
-        this.driveMixer(e, sp > 6, sp, dt);
+        this.driveMixer(e, sp > 6, sp, animDt);
         return;
       }
+      if (e.hitPunch && e.hitPunch > 0) return;
       if (e.bob !== undefined) { e.bob += dt * 3; e.group.position.y = e.type === 'wisp' ? Math.sin(e.bob) * 6 + 4 : Math.sin(e.bob) * 2; }
       const pulse = 1 + Math.sin(time * (e.type === 'bramble_beast' ? 3.2 : 5.2) + e.group.position.x * 0.02) * 0.035;
       e.group.scale.set(pulse, pulse, pulse);
@@ -2271,60 +2473,72 @@ export class Game3D {
     if (me) this.camTarget.lerp(me.group.position, 1 - Math.pow(0.002, dt));
     if (this.cameraMode === 'first' && me) {
       if (!me.group.userData.fpHidden) this.setLocalMeshHidden(true);
-      const stride = me.rig?.stride ?? 0;
-      const eye = 50 + Math.sin(stride) * 1.3;
+      const moveSpeed = this.localSpeed;
+      this.fpBobT += dt * (5.5 + Math.min(1, moveSpeed / 150) * 5);
+      const bobAmt = Math.min(1, moveSpeed / 150);
+      // eye height ~0.9 of the 46u hero + gait bob
+      const eye = 41 + Math.abs(Math.sin(this.fpBobT)) * 1.6 * bobAmt - (this.blockHeld ? 1.5 : 0);
       this.camera.position.set(me.group.position.x, me.group.position.y + eye, me.group.position.z);
-      const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
-      const dir = new THREE.Vector3(Math.sin(this.yaw) * cp, sp, Math.cos(this.yaw) * cp);
+      const cp = Math.cos(this.pitch), spp = Math.sin(this.pitch);
+      const dir = new THREE.Vector3(Math.sin(this.yaw) * cp, spp, Math.cos(this.yaw) * cp);
       this.camera.lookAt(
         this.camera.position.x + dir.x,
         this.camera.position.y + dir.y,
         this.camera.position.z + dir.z
       );
+      // subtle strafe roll + gait roll, like modern shooters
+      this.camera.rotateZ(Math.sin(this.fpBobT * 0.5) * 0.006 * bobAmt);
       this.camTarget.copy(me.group.position);
       // crosshair aim: project the look ray onto the ground
       this.raycaster.set(this.camera.position, dir);
       const hit = new THREE.Vector3();
       if (this.raycaster.ray.intersectPlane(this.groundPlane, hit)) this.aim.copy(hit);
       else this.aim.set(me.group.position.x + dir.x * 400, 0, me.group.position.z + dir.z * 400);
-      // viewmodel: arm sway + walk bob, right-arm attack swing, torch flicker
-      if (this.fpWeapon) {
-        this.fpWeapon.position.set(
-          Math.sin(stride) * 0.4,
-          Math.abs(Math.cos(stride)) * 0.5 + Math.sin(time * 1.7) * 0.15,
-          0
-        );
-        if (this.fpRight) {
-          if (this.fpSwing > 0) {
-            this.fpSwing = Math.max(0, this.fpSwing - dt * 4.2);
-            const a = Math.sin((1 - this.fpSwing) * Math.PI);
-            this.fpRight.rotation.set(-a * 1.35, a * 0.35, 0);
-            this.fpRight.position.z = -16 + a * 3.5;
-          } else {
-            this.fpRight.rotation.set(Math.sin(stride) * 0.05, 0, 0);
-            this.fpRight.position.z = -16;
-          }
-        }
-        if (this.fpLeft) this.fpLeft.rotation.x = Math.sin(stride + Math.PI) * 0.05;
-        const fl = this.fpWeapon.getObjectByName('fpflame');
-        if (fl) {
-          const k = 0.85 + Math.sin(time * 12.7) * 0.18 + Math.sin(time * 23) * 0.08;
-          fl.scale.set(k, 1 + (k - 0.85) * 1.5, k);
-        }
-        const tl = this.fpWeapon.getObjectByName('fptorchlight') as THREE.PointLight | null;
-        if (tl) tl.intensity = (0.7 + 0.45 * this.curNight) * (0.85 + 0.25 * Math.sin(time * 11.3));
+      if (this.fpRig) {
+        const yawVel = angleDelta(this.yaw, this.lastYaw) / Math.max(dt, 0.001);
+        const pitchVel = (this.pitch - this.lastPitch) / Math.max(dt, 0.001);
+        this.fpRig.update(dt, time, { speed: moveSpeed, yawVel, pitchVel, blocking: this.blockHeld });
       }
+      this.lastYaw = this.yaw; this.lastPitch = this.pitch;
     } else if (this.cameraMode === 'third' && me) {
       const ang = me.group.rotation.y;
       const fx = Math.sin(ang), fz = Math.cos(ang);
-      const desired = new THREE.Vector3(this.camTarget.x - fx * 250, 178, this.camTarget.z - fz * 250);
+      // over-the-shoulder: close, slightly right, eye-level framing
+      const rx = Math.cos(ang), rz = -Math.sin(ang);
+      const desired = new THREE.Vector3(this.camTarget.x - fx * 160 - rx * 24, 96, this.camTarget.z - fz * 160 - rz * 24);
       this.camera.position.lerp(desired, 1 - Math.pow(0.0022, dt));
-      this.camera.lookAt(this.camTarget.x + fx * 130, 48, this.camTarget.z + fz * 130);
+      this.camera.lookAt(this.camTarget.x + fx * 140 - rx * 10, 42, this.camTarget.z + fz * 140 - rz * 10);
     } else {
       const desired = new THREE.Vector3(this.camTarget.x, 620, this.camTarget.z + 470);
       this.camera.position.lerp(desired, 1 - Math.pow(0.0009, dt));
       this.camera.lookAt(this.camTarget.x, 20, this.camTarget.z - 40);
     }
+
+    // ---- camera FX: impact shake + dynamic FOV (dodge kick) ----
+    if (this.shakeAmt > 0.001) {
+      const k = this.shakeAmt * (this.cameraMode === 'first' ? 1.4 : 6);
+      this.camera.position.x += (Math.random() - 0.5) * k;
+      this.camera.position.y += (Math.random() - 0.5) * k;
+      this.camera.position.z += (Math.random() - 0.5) * k;
+      this.camera.rotateZ((Math.random() - 0.5) * this.shakeAmt * 0.03);
+      this.shakeAmt = Math.max(0, this.shakeAmt - dt * 3.2);
+    }
+    this.fovKick = Math.max(0, this.fovKick - dt * 3.2);
+    const baseFov = this.cameraMode === 'first' ? 80 : this.cameraMode === 'third' ? 62 : 50;
+    const targetFov = baseFov + Math.sin(this.fovKick * Math.PI) * 9;
+    if (Math.abs(this.camera.fov - targetFov) > 0.05) {
+      this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 12);
+      this.camera.updateProjectionMatrix();
+    }
+
+    // ---- performance: shadows follow the player (tight, crisp frustum) ----
+    if (this.sunLight) {
+      const sx = Math.round(this.camTarget.x / 16) * 16, sz = Math.round(this.camTarget.z / 16) * 16;
+      this.sunLight.position.set(sx - 640, 2500, sz - 1440);
+      this.sunLight.target.position.set(sx, 0, sz);
+      this.sunLight.target.updateMatrixWorld();
+    }
+    this.updateLightPool(time);
 
     // nearest harvestable + build ghost + zone
     this.updateInteraction(me);
@@ -2481,6 +2695,16 @@ export class Game3D {
         #game-hud3d #cross3d{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);display:none;
           width:7px;height:7px;border:2px solid rgba(255,230,170,.95);border-radius:50%;pointer-events:none;z-index:3;
           box-shadow:0 0 6px rgba(0,0,0,.9),inset 0 0 3px rgba(0,0,0,.6)}
+        #game-hud3d #cross3d.hit{animation:hit3d .22s ease-out}
+        @keyframes hit3d{0%{transform:translate(-50%,-50%) scale(2.2) rotate(45deg);border-color:#fff;border-radius:2px}
+          100%{transform:translate(-50%,-50%) scale(1)}}
+        #game-hud3d .ftext3d{position:absolute;left:0;top:0;font-family:'Cinzel',Georgia,serif;font-weight:800;
+          text-shadow:0 2px 3px #000,0 0 8px rgba(0,0,0,.8);white-space:nowrap;pointer-events:none;will-change:transform;z-index:3}
+        #game-hud3d #dmgvig3d,#game-hud3d #flash3d{position:absolute;inset:0;opacity:0;pointer-events:none;z-index:2}
+        #game-hud3d #dmgvig3d{background:radial-gradient(ellipse at center,transparent 45%,rgba(170,0,0,.55) 100%)}
+        #game-hud3d #flash3d{background:radial-gradient(ellipse at center,rgba(255,250,225,.55),rgba(255,240,200,.12) 70%)}
+        #game-hud3d #dmgvig3d.on{animation:ov3d .5s ease-out} #game-hud3d #flash3d.on{animation:ov3d .3s ease-out}
+        @keyframes ov3d{0%{opacity:1}100%{opacity:0}}
         #game-hud3d #starthint3d{position:absolute;top:36%;left:50%;transform:translate(-50%,-50%);z-index:4;
           background:rgba(10,8,6,.84);border:1px solid rgba(255,216,138,.4);border-radius:12px;padding:13px 22px;
           font-family:'Cinzel',Georgia,serif;color:#f0e6cf;font-size:13px;text-align:center;letter-spacing:.4px;line-height:1.8;
@@ -2599,6 +2823,7 @@ export class Game3D {
         </div>
       </div>
       <div id="mcode3d">⚑ ——</div>
+      <div id="dmgvig3d"></div><div id="flash3d"></div>
       <div id="cross3d"></div>
       <div id="starthint3d"></div>
       <div id="charpanel3d"><div class="card" id="charcard3d"></div></div>
@@ -2661,8 +2886,8 @@ export class Game3D {
     if (hintEl) {
       const isTouch = window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
       hintEl.innerHTML = isTouch
-        ? '👆 <b>Toca el suelo</b> para moverte<br>Toca un <b>enemigo</b> para atacarlo · un <b>recurso</b> para recolectarlo'
-        : '🖱️ <b>Clic</b>: moverte · clic en <b>enemigo</b>: atacar · clic en <b>recurso</b>: recolectar<br>⌨️ C héroe · 1-5 construir · V vista · Q/E/R habilidades';
+        ? '👆 <b>Toca el suelo</b> para moverte<br>Toca un <b>enemigo</b> para atacarlo · 🛡 bloquea justo antes del golpe para <b>parar y contraatacar</b> · 💨 esquiva'
+        : '🖱️ <b>Clic</b>: moverte · clic en <b>enemigo</b>: atacar · clic en <b>recurso</b>: recolectar<br>🛡 Clic derecho / X: bloquear (justo a tiempo = <b>parada y contraataque</b>) · Espacio/Shift: esquivar<br>⌨️ C héroe · 1-5 construir · V vista · Q/E/R habilidades';
       window.setTimeout(() => {
         hintEl.style.opacity = '0';
         window.setTimeout(() => hintEl.remove(), 900);
@@ -3034,12 +3259,17 @@ export class Game3D {
         #ab3d button[data-ab="r"]::before{content:"✸"} #ab3d button[data-ab="r"]::after{content:"Especial"}
         #ab3d button[data-ab="basic"]::before{content:"⚔️"} #ab3d button[data-ab="basic"]::after{content:"Atacar"}
         #ab3d button[data-act="harvest"]::before{content:"✋"} #ab3d button[data-act="harvest"]::after{content:"Coger"}
+        #ab3d button[data-act="block"]{background:rgba(120,120,140,.7)}
+        #ab3d button[data-act="block"]::before{content:"🛡"} #ab3d button[data-act="block"]::after{content:"Bloquear"}
+        #ab3d button[data-act="dodge"]{background:rgba(60,140,120,.66)}
+        #ab3d button[data-act="dodge"]::before{content:"💨"} #ab3d button[data-act="dodge"]::after{content:"Esquivar"}
         #ab3d button:active{transform:scale(.9)}
       </style>
       <div id="joy3d"><div id="joythumb3d"></div></div>
       <div id="ab3d">
         <button data-ab="q">Q</button><button class="basic" data-ab="basic">⚔</button>
         <button data-ab="e">E</button><button data-ab="r">R</button>
+        <button data-act="block">B</button><button data-act="dodge">D</button>
         <button class="harv" data-act="harvest">✋</button>
       </div>`;
     overlay.appendChild(wrap);
@@ -3062,8 +3292,16 @@ export class Game3D {
       btn.addEventListener('pointerdown', (e) => {
         e.preventDefault(); e.stopPropagation();
         if (btn.dataset.act === 'harvest') this.tryHarvest();
+        else if (btn.dataset.act === 'block') this.touchBlock = true;
+        else if (btn.dataset.act === 'dodge') this.dodgeQueued = true;
         else this.queuedAbility = btn.dataset.ab as AbilityKey;
       });
+      if (btn.dataset.act === 'block') {
+        const release = () => { this.touchBlock = false; };
+        btn.addEventListener('pointerup', release);
+        btn.addEventListener('pointercancel', release);
+        btn.addEventListener('pointerleave', release);
+      }
     });
   }
 
@@ -3088,6 +3326,8 @@ export class Game3D {
     window.removeEventListener('popstate', this.onPopState);
     document.removeEventListener('pointerlockchange', this.onLockChange);
     document.removeEventListener('mousemove', this.onMouseLook);
+    window.removeEventListener('mouseup', this.onWinMouseUp);
+    window.removeEventListener('blur', this.onWinBlur);
     if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock?.();
     this.players.forEach((e) => disposeGroup(e.group));
     this.enemies.forEach((e) => disposeGroup(e.group));
@@ -3097,7 +3337,7 @@ export class Game3D {
     this.structureMeshes.forEach((g) => disposeGroup(g));
     if (this.buildGhost) disposeSingleMesh(this.buildGhost);
     if (this.moveMarker) disposeSingleMesh(this.moveMarker);
-    if (this.fpWeapon) disposeGroup(this.fpWeapon);
+    this.fpRig?.dispose();
     for (const b of this.bursts) {
       this.scene.remove(b.pts);
       b.pts.geometry.dispose();
@@ -3138,6 +3378,14 @@ function jitterGeometry<T extends THREE.BufferGeometry>(geo: T, amp: number): T 
   pos.needsUpdate = true;
   geo.computeVertexNormals();
   return geo;
+}
+
+/** Signed shortest angle from b to a. */
+function angleDelta(a: number, b: number): number {
+  let d = a - b;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
 }
 
 function lerpAngle(a: number, b: number, t: number): number {
