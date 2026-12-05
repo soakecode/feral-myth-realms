@@ -22,7 +22,7 @@ export class UnitSystem {
   private spawnAt = new Map<string, number>(); // barracksId -> next spawn time
   private attackAt = new Map<string, number>(); // unitId -> next attack time
 
-  private readonly perBarracks = 2;
+  private readonly perBarracks = 4;
   private readonly engageRange = 470;
   private readonly attackRange = 56;
   private readonly speed = 125;
@@ -75,12 +75,18 @@ export class UnitSystem {
     const dt = deltaMs / 1000;
     units.forEach((u, id) => {
       if (!u.isAlive) return;
-      const home = structures.get(u.homeId);
+      const homeStruct = structures.get(u.homeId);
+      const home = u.hasOrder ? { x: u.orderX, y: u.orderY } : homeStruct;
+      // Marching to an order: only fight what blocks the way (attack-move);
+      // once there, hold the point and defend around it.
+      const marching = u.hasOrder && distance(u.x, u.y, u.orderX, u.orderY) > 60;
+      const range = marching ? 150 : this.engageRange;
 
       let target: EnemySchema | null = null;
-      let bestD = this.engageRange;
+      let bestD = range;
       enemies.forEach((e) => {
         if (!e.isAlive) return;
+        if (u.hasOrder && !marching && distance(e.x, e.y, u.orderX, u.orderY) > this.engageRange + 120) return;
         const d = distance(u.x, u.y, e.x, e.y);
         if (d < bestD) { bestD = d; target = e; }
       });
@@ -111,7 +117,7 @@ export class UnitSystem {
         }
       } else if (home) {
         const d = distance(u.x, u.y, home.x, home.y);
-        if (d > 72) {
+        if (d > (u.hasOrder ? 26 : 72)) {
           const n = normalize(home.x - u.x, home.y - u.y);
           u.x = clamp(u.x + n.x * this.speed * dt, 30, WORLD.width - 30);
           u.y = clamp(u.y + n.y * this.speed * dt, 30, WORLD.height - 30);

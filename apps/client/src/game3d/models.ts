@@ -45,6 +45,68 @@ interface LoadedModel {
 }
 
 const loader = new GLTFLoader();
+
+/**
+ * Adult, heroic proportions for the stylized rigs: smaller head and hands,
+ * longer legs and torso. Bone scales are static, so any scale keys on these
+ * bones are stripped from the clips at load time.
+ */
+const PROPORTIONS_RAW: Record<string, [number, number, number]> = {
+  head: [0.66, 0.66, 0.66],
+  'hand.l': [0.86, 0.86, 0.86],
+  'hand.r': [0.86, 0.86, 0.86],
+  'upperleg.l': [0.96, 1.2, 0.96],
+  'upperleg.r': [0.96, 1.2, 0.96],
+  spine: [0.97, 1.1, 0.97],
+  'upperarm.l': [0.95, 1.1, 0.95],
+  'upperarm.r': [0.95, 1.1, 0.95],
+};
+
+/**
+ * Grittier surface response for the flat-painted atlas: desaturate, deepen
+ * contrast and add a little sheen variation so it reads as worn cloth, leather
+ * and steel instead of plastic toys.
+ */
+// GLTFLoader sanitizes node names ('upperleg.l' → 'upperlegl'); match that.
+const san = (n: string) => THREE.PropertyBinding.sanitizeNodeName(n);
+const PROPORTIONS: Record<string, [number, number, number]> = Object.fromEntries(
+  Object.entries(PROPORTIONS_RAW).map(([k, v]) => [san(k), v]),
+);
+
+function gradeMaterial(mat: THREE.Material) {
+  const m = mat as THREE.MeshStandardMaterial;
+  if (!m.isMeshStandardMaterial || !m.map || m.userData.graded) return;
+  m.userData.graded = true;
+  m.roughness = 0.68;
+  m.metalness = 0.12;
+  m.envMapIntensity = 0.9;
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+      {
+        float lum = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+        diffuseColor.rgb = mix(vec3(lum), diffuseColor.rgb, 0.62);
+        diffuseColor.rgb = pow(diffuseColor.rgb, vec3(1.18)) * 0.92;
+      }`
+    );
+  };
+  m.needsUpdate = true;
+}
+
+function applyProportions(root: THREE.Object3D) {
+  const toe = root.getObjectByName(san('toes.l'));
+  root.updateMatrixWorld(true);
+  const before = toe ? toe.getWorldPosition(new THREE.Vector3()).y : 0;
+  for (const [name, sc] of Object.entries(PROPORTIONS)) {
+    const bone = root.getObjectByName(name);
+    if (bone) bone.scale.set(sc[0], sc[1], sc[2]);
+  }
+  root.updateMatrixWorld(true);
+  const after = toe ? toe.getWorldPosition(new THREE.Vector3()).y : 0;
+  // keep the feet planted: longer legs push the soles below the root
+  root.position.y += before - after;
+}
 const cache = new Map<string, Promise<LoadedModel | null>>();
 
 export function preloadModel(url: string): Promise<LoadedModel | null> {
@@ -52,10 +114,19 @@ export function preloadModel(url: string): Promise<LoadedModel | null> {
   if (!p) {
     p = loader.loadAsync(url).then((gltf) => {
       const scene = gltf.scene as THREE.Group;
+      const rigged = !!scene.getObjectByName(san('upperleg.l'));
       scene.traverse((o) => {
         const m = o as THREE.Mesh;
-        if (m.isMesh) { m.castShadow = true; m.frustumCulled = false; }
+        if (m.isMesh) {
+          m.castShadow = true; m.frustumCulled = false;
+          if (rigged) (Array.isArray(m.material) ? m.material : [m.material]).forEach(gradeMaterial);
+        }
       });
+      if (rigged) {
+        for (const clip of gltf.animations) {
+          clip.tracks = clip.tracks.filter((t) => !(t.name.endsWith('.scale') && t.name.slice(0, -6) in PROPORTIONS));
+        }
+      }
       const box = new THREE.Box3().setFromObject(scene);
       return { scene, animations: gltf.animations, height: Math.max(0.001, box.max.y - box.min.y) };
     }).catch((err) => {
@@ -100,6 +171,7 @@ export async function instantiateModel(url: string, targetHeight: number): Promi
   inst.scale.setScalar(targetHeight / model.height);
   const wrapper = new THREE.Group();
   wrapper.add(inst);
+  if (inst.getObjectByName(san('upperleg.l'))) applyProportions(inst);
 
   const mixer = new THREE.AnimationMixer(inst);
   const find = (re: RegExp) => model.animations.find((c) => re.test(c.name));

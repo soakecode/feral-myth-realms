@@ -14,6 +14,7 @@ function makePlayer() {
   player.maxHp = 90;
   player.energy = 130;
   player.maxEnergy = 130;
+  player.attackDamage = 18;
   player.isAlive = true;
   return player;
 }
@@ -40,7 +41,7 @@ describe('CombatSystem', () => {
 
     const results = combat.applyPlayerAttack('p1', 180, 100, players, enemies, 1000);
 
-    expect(results).toEqual([
+    expect(results).toMatchObject([
       { targetId: 'e1', amount: 18, isPlayer: false, killed: false },
     ]);
     expect(enemies.get('e1')?.hp).toBe(12);

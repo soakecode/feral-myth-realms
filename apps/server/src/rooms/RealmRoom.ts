@@ -83,6 +83,23 @@ export class RealmRoom extends Room<{ state: RealmRoomState }> {
       console.log(`[RealmRoom] ${client.sessionId} ready`);
     });
 
+    this.onMessage(MSG.UNIT_COMMAND, (client, payload: { ids?: unknown; x?: unknown; y?: unknown }) => {
+      if (!Array.isArray(payload?.ids) || typeof payload.x !== 'number' || typeof payload.y !== 'number') return;
+      if (!Number.isFinite(payload.x) || !Number.isFinite(payload.y)) return;
+      const ids = payload.ids.slice(0, 64).filter((v): v is string => typeof v === 'string');
+      const n = ids.length;
+      ids.forEach((id, i) => {
+        const u = this.state.units.get(id);
+        if (!u || u.ownerId !== client.sessionId || !u.isAlive) return;
+        // spread the squad in a loose formation around the clicked point
+        const ring = i === 0 ? 0 : 26 + Math.floor((i - 1) / 6) * 26;
+        const a = (i / Math.max(1, Math.min(n, 7))) * Math.PI * 2;
+        u.orderX = clamp(payload.x as number + Math.cos(a) * ring, 30, WORLD.width - 30);
+        u.orderY = clamp(payload.y as number + Math.sin(a) * ring, 30, WORLD.height - 30);
+        u.hasOrder = true;
+      });
+    });
+
     this.onMessage(MSG.HARVEST, (client, payload: { nodeId: string }) => {
       const player = this.state.players.get(client.sessionId);
       if (!player || !player.isAlive) return;
@@ -210,6 +227,7 @@ export class RealmRoom extends Room<{ state: RealmRoomState }> {
       let abilityToUse: AbilityKey | null = null;
       let blockReq: boolean | null = null;
       let dodgeReq = false;
+      let sprintReq = false;
 
       for (const input of queue) {
         totalDx += input.dx;
@@ -219,6 +237,7 @@ export class RealmRoom extends Room<{ state: RealmRoomState }> {
         if (input.abilityKey) abilityToUse = input.abilityKey;
         if (typeof input.block === 'boolean') blockReq = input.block;
         if (input.dodge) dodgeReq = true;
+        if (input.sprint) sprintReq = true;
       }
       this.inputQueue.set(sessionId, []);
 
@@ -261,7 +280,9 @@ export class RealmRoom extends Room<{ state: RealmRoomState }> {
         const nx = totalDx / len;
         const ny = totalDy / len;
         const dt = deltaMs / 1000;
-        const step = player.moveSpeed * slowFactorAt(player.x, player.y) * dt * (player.blocking ? 0.45 : 1);
+        const sprinting = sprintReq && !player.blocking && player.energy > 4;
+        if (sprinting) player.energy = clamp(player.energy - 11 * dt, 0, player.maxEnergy);
+        const step = player.moveSpeed * slowFactorAt(player.x, player.y) * dt * (player.blocking ? 0.45 : sprinting ? 1.5 : 1);
         const tryX = clamp(player.x + nx * step, 24, WORLD.width - 24);
         const tryY = clamp(player.y + ny * step, 24, WORLD.height - 24);
         if (!isBlocked(tryX, player.y, 16)) player.x = tryX;

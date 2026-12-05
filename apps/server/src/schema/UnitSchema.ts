@@ -12,4 +12,8 @@ export class UnitSchema extends Schema {
   @type('number') maxHp: number = 60;
   @type('boolean') isAlive: boolean = true;
   @type('string') animState: string = 'idle';
+  // Server-only RTS order: once commanded, the unit holds this point instead of its barracks.
+  hasOrder = false;
+  orderX = 0;
+  orderY = 0;
 }

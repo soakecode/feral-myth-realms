@@ -101,6 +101,7 @@ export class FirstPersonRig {
   private swing = 0;
   private swingKind: SwingKind = 'slash';
   private guard = 0;
+  private run = 0;
   private dodgeDip = 0;
 
   constructor(classKey: string) {
@@ -164,7 +165,8 @@ export class FirstPersonRig {
 
   dodge() { this.dodgeDip = 1; }
 
-  update(dt: number, time: number, o: { speed: number; yawVel: number; pitchVel: number; blocking: boolean }) {
+  update(dt: number, time: number, o: { speed: number; yawVel: number; pitchVel: number; blocking: boolean; sprint?: boolean }) {
+    this.run += ((o.sprint && this.swing <= 0 ? 1 : 0) - this.run) * Math.min(1, dt * 8);
     // inertial sway: the weapon lags behind fast turns
     const tx = clamp(-o.yawVel * 0.9, -2.6, 2.6);
     const ty = clamp(o.pitchVel * 0.7, -1.8, 1.8);
@@ -173,9 +175,10 @@ export class FirstPersonRig {
 
     // walk bob (figure-eight)
     const moving = Math.min(1, o.speed / 150);
-    this.bob += dt * (6 + moving * 5);
-    const bx = Math.sin(this.bob) * 0.55 * moving;
-    const by = Math.abs(Math.cos(this.bob)) * 0.45 * moving + Math.sin(time * 1.6) * 0.12;
+    this.bob += dt * (6 + moving * 5 + this.run * 3);
+    const amp = 1 + this.run * 1.3;
+    const bx = Math.sin(this.bob) * 0.55 * moving * amp;
+    const by = Math.abs(Math.cos(this.bob)) * 0.45 * moving * amp + Math.sin(time * 1.6) * 0.12;
 
     this.guard += ((o.blocking ? 1 : 0) - this.guard) * Math.min(1, dt * 14);
     this.dodgeDip = Math.max(0, this.dodgeDip - dt * 3);
@@ -219,6 +222,12 @@ export class FirstPersonRig {
       pz = lerp(pz, -12.5, g);
       rx = lerp(rx, this.hasShield ? -1.05 : -0.9, g);
       rz = lerp(rz, this.hasShield ? 0.1 : 1.35, g);
+    }
+    if (this.run > 0.01) {
+      // sprint carry: weapon dropped and canted across the body
+      const r = this.run;
+      px += r * 1.5; py -= r * 3.2; pz += r * 1.2;
+      rx += r * 0.55; ry += r * 0.35; rz -= r * 0.7;
     }
     this.right.position.set(px, py, pz);
     this.right.rotation.set(rx, ry, rz);

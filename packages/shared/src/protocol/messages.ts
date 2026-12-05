@@ -12,6 +12,7 @@ export const MSG = {
   BUILD: 'build',
   REPAIR: 'repair',
   PERK_CHOICE: 'perk_choice',
+  UNIT_COMMAND: 'unit_command',
 
   // Server → Client
   PLAYER_JOINED: 'player_joined',

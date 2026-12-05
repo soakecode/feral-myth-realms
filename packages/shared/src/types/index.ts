@@ -98,6 +98,7 @@ export interface PlayerInputPayload {
   timestamp: number;
   /** Held guard (true while blocking). */
   block?: boolean;
+  sprint?: boolean;
   /** One-shot dodge roll request. */
   dodge?: boolean;
 }

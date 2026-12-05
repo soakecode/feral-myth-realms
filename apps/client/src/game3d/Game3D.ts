@@ -5,6 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { HDRLoader } from 'three/addons/loaders/HDRLoader.js';
 import { getStateCallbacks } from '@colyseus/sdk';
 import type { Room } from '@colyseus/sdk';
 import {
@@ -23,6 +24,9 @@ import type {
 } from '@fmr/shared';
 import type { RealmRoomState } from '../net/RoomStateTypes.js';
 import type { PlayerSession } from '../auth/sessionStore.js';
+
+/** Natural leaf green that biome accents are blended toward (avoids neon foliage). */
+const FOLIAGE_GREEN = new THREE.Color(0x4a6b2c);
 
 const ENEMY_COLORS: Record<string, number> = {
   wisp: 0x4dd0e1, bramble_beast: 0x6d8f3a, rune_imp: 0xba68c8,
@@ -60,6 +64,7 @@ interface Entity {
   name?: string;
   bob?: number;
   label?: Label;
+  ring?: THREE.Mesh;
   rig?: Rig;
   lastPos?: THREE.Vector3;
   // combat feedback
@@ -160,6 +165,11 @@ export class Game3D {
   private localSpeed = 0;
   private mouseBlock = false;
   private touchBlock = false;
+  private sprinting = false;
+  // RTS command layer: own soldiers selected with a drag box / G, ordered with right-click
+  private selectedUnits = new Set<string>();
+  private dragSel: { x: number; y: number; id: number; moved: boolean } | null = null;
+  private touchCommand = false;
   private fpBob = 0;
   private lookId: number | null = null;
   private lookLast = { x: 0, y: 0 };
@@ -304,8 +314,10 @@ export class Game3D {
     // Biome ground: each realm gets its own procedural tile palette so the map
     // reads as terrain instead of a flat dark sheet.
     for (const z of ZONES) {
-      const groundTex = this.makeGroundTexture(z.id);
-      if (groundTex) { groundTex.wrapS = groundTex.wrapT = THREE.RepeatWrapping; groundTex.repeat.set(z.w / 180, z.h / 180); }
+      const surface = z.id === 'emerald_grove' ? 'leafy_grass'
+        : z.id === 'obsidian_ruins' ? 'mossy_cobblestone'
+          : z.id === 'moonfen_marsh' ? 'mud_forest' : 'brown_mud_leaves_01';
+      const tile = z.id === 'obsidian_ruins' ? 95 : 120;
       const geo = new THREE.PlaneGeometry(z.w, z.h, hi ? 40 : 12, hi ? 30 : 9);
       const pos = geo.attributes.position as THREE.BufferAttribute;
       for (let i = 0; i < pos.count; i++) {
@@ -313,16 +325,21 @@ export class Game3D {
         pos.setZ(i, Math.sin(x * 0.0042 + 1.3) * Math.cos(y * 0.0051) * 7 + Math.sin((x + y) * 0.0026) * 5);
       }
       geo.computeVertexNormals();
-      const col = new THREE.Color(z.color).offsetHSL(0, -0.03, 0.13);
-      const g = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+      // Low-frequency light/dark patches break up visible texture tiling.
+      const vcol = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        const wx = pos.getX(i) + z.x, wy = pos.getY(i) + z.y;
+        const n = Math.sin(wx * 0.0061 + 2.1) * Math.cos(wy * 0.0047 - 0.7) * 0.5
+          + Math.sin((wx - wy) * 0.0113) * 0.3 + Math.cos(wx * 0.019 + wy * 0.014) * 0.2;
+        const v = 0.86 + n * 0.16;
+        vcol[i * 3] = v; vcol[i * 3 + 1] = v * (1 + n * 0.03); vcol[i * 3 + 2] = v * 0.98;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(vcol, 3));
+      const col = new THREE.Color(0xffffff).lerp(new THREE.Color(z.color), 0.16);
+      const g = new THREE.Mesh(geo, this.photoMat(surface, z.w / tile, z.h / tile, {
         color: col,
-        roughness: 0.92,
-        metalness: 0.02,
-        map: groundTex ?? null,
-        bumpMap: groundTex ?? null,
-        bumpScale: 0.9,
-        emissive: new THREE.Color(z.accent).multiplyScalar(0.08),
-        emissiveIntensity: 0.08,
+        vertexColors: true,
+        normalScale: new THREE.Vector2(1.1, 1.1),
       }));
       g.rotation.x = -Math.PI / 2;
       g.position.set(z.x + z.w / 2, 0, z.y + z.h / 2);
@@ -333,7 +350,7 @@ export class Game3D {
     // Central sanctum glade + carved stone ring
     const glade = new THREE.Mesh(
       new THREE.CircleGeometry(WORLD.sanctum.r, 56),
-      new THREE.MeshStandardMaterial({ color: 0x6da86f, roughness: 0.9, emissive: 0x2a6a3a, emissiveIntensity: 0.32 })
+      this.photoMat('sparse_grass', WORLD.sanctum.r / 60, WORLD.sanctum.r / 60, { color: 0xe6f0d8, emissive: 0x1d3a22, emissiveIntensity: 0.15 })
     );
     glade.rotation.x = -Math.PI / 2; glade.position.set(WORLD.sanctum.x, 0.6, WORLD.sanctum.y);
     glade.receiveShadow = true; this.scene.add(glade);
@@ -344,7 +361,7 @@ export class Game3D {
     ring.rotation.x = -Math.PI / 2; ring.position.set(WORLD.sanctum.x, 2, WORLD.sanctum.y); this.scene.add(ring);
 
     // Border cliffs (dark, framing the playfield)
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x202a3a, roughness: 1, map: this.getStoneTexture() });
+    const wallMat = this.photoMat('rock_wall_08', 30, 1.4, { color: 0x6c6a72 });
     const wall = (w: number, d: number, x: number, z: number) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, 130, d), wallMat);
       m.position.set(x, 35, z); m.receiveShadow = true; this.scene.add(m);
@@ -367,6 +384,7 @@ export class Game3D {
     this.scatterForest();
     this.scatterGrass();
     if (hi) this.scatterCrystals();
+    this.loadEnvironment();
     this.setupLightPool();
     this.addBraziers();
     this.buildAtmosphere();
@@ -397,7 +415,7 @@ export class Game3D {
     const count = this.quality === 'high' ? 420 : 150;
     const trunkInst = new THREE.InstancedMesh(
       trunkGeo,
-      new THREE.MeshStandardMaterial({ color: 0x5b4634, roughness: 1, map: this.getBarkTexture() }),
+      this.photoMat('bark_brown_02', 1, 2, { color: 0xa89a8a }),
       count
     );
     const crownInst = new THREE.InstancedMesh(
@@ -426,7 +444,7 @@ export class Game3D {
       dummy.updateMatrix();
       trunkInst.setMatrixAt(placed, dummy.matrix);
       crownInst.setMatrixAt(placed, dummy.matrix);
-      col.set(zone.accent).offsetHSL(0, -0.06, (Math.random() - 0.5) * 0.12);
+      col.set(zone.accent).lerp(FOLIAGE_GREEN, 0.55).offsetHSL((Math.random() - 0.5) * 0.03, -0.12, -0.06 + (Math.random() - 0.5) * 0.1);
       crownInst.setColorAt(placed, col);
       placed++;
     }
@@ -437,90 +455,6 @@ export class Game3D {
     if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
     trunkInst.castShadow = this.quality === 'high';
     this.scene.add(trunkInst, crownInst);
-  }
-
-  private makeGroundTexture(zoneId: string): THREE.CanvasTexture | null {
-    const palette = zoneId === 'emerald_grove'
-      ? { base: '#536b34', mid: '#748f3f', hi: '#9fc86a', crack: '#263216', moss: '#30b978' }
-      : zoneId === 'obsidian_ruins'
-        ? { base: '#45445f', mid: '#5d617d', hi: '#8c82ba', crack: '#171527', moss: '#8b55ff' }
-        : zoneId === 'moonfen_marsh'
-          ? { base: '#34595c', mid: '#467479', hi: '#7ec8bd', crack: '#142a2c', moss: '#3ef0c0' }
-          : { base: '#5c5240', mid: '#7a6a49', hi: '#c39d54', crack: '#2f2518', moss: '#d9af52' };
-
-    const c = document.createElement('canvas'); c.width = c.height = 256;
-    const ctx = c.getContext('2d'); if (!ctx) return null;
-    const bg = ctx.createLinearGradient(0, 0, 256, 256);
-    bg.addColorStop(0, palette.hi);
-    bg.addColorStop(0.42, palette.base);
-    bg.addColorStop(1, palette.mid);
-    ctx.fillStyle = bg; ctx.fillRect(0, 0, 256, 256);
-
-    for (let i = 0; i < 3600; i++) {
-      const hot = Math.random() > 0.72;
-      const alpha = hot ? 0.16 : 0.1;
-      ctx.fillStyle = hot ? `rgba(255,244,195,${alpha})` : `rgba(12,10,8,${alpha})`;
-      const s = hot ? 1 + Math.random() * 2.2 : 1 + Math.random() * 4;
-      ctx.fillRect(Math.random() * 256, Math.random() * 256, s, s);
-    }
-
-    if (zoneId === 'obsidian_ruins') {
-      // only the ruins have worked stone underfoot
-      const cell = 44;
-      for (let gy = -cell; gy <= 256; gy += cell) {
-        const off = ((gy / cell) % 2) ? cell / 2 : 0;
-        for (let gx = -cell; gx <= 256; gx += cell) {
-          const x = gx + off + Math.random() * 8;
-          const y = gy + Math.random() * 8;
-          const w = cell + (Math.random() - 0.5) * 12;
-          const h = cell * (0.72 + Math.random() * 0.32);
-          ctx.fillStyle = `rgba(255,235,180,${0.035 + Math.random() * 0.04})`;
-          ctx.fillRect(x + 3, y + 3, w - 7, h - 7);
-          ctx.strokeStyle = `rgba(12,9,8,${0.26 + Math.random() * 0.16})`;
-          ctx.lineWidth = 1.3 + Math.random() * 1.2;
-          ctx.strokeRect(x, y, w, h);
-        }
-      }
-    } else {
-      // organic forest floor: grass blades, leaf litter, bare-earth patches
-      for (let i = 0; i < 420; i++) {
-        const x = Math.random() * 256, y = Math.random() * 256;
-        const len = 3 + Math.random() * 7;
-        const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.1;
-        ctx.strokeStyle = `${palette.moss}${Math.random() > 0.5 ? '55' : '33'}`;
-        ctx.lineWidth = 0.8 + Math.random() * 0.8;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + Math.cos(a) * len, y + Math.sin(a) * len);
-        ctx.stroke();
-      }
-      for (let i = 0; i < 40; i++) { // leaf litter
-        ctx.fillStyle = `rgba(120,90,40,${0.12 + Math.random() * 0.14})`;
-        ctx.beginPath();
-        ctx.ellipse(Math.random() * 256, Math.random() * 256, 1.6 + Math.random() * 2.6, 0.9 + Math.random() * 1.4, Math.random() * Math.PI, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    ctx.strokeStyle = palette.crack; ctx.lineWidth = 1.15;
-    for (let i = 0; i < 24; i++) {
-      ctx.beginPath();
-      let x = Math.random() * 256, y = Math.random() * 256; ctx.moveTo(x, y);
-      for (let j = 0; j < 4; j++) { x += (Math.random() - 0.5) * 42; y += (Math.random() - 0.5) * 42; ctx.lineTo(x, y); }
-      ctx.stroke();
-    }
-
-    ctx.fillStyle = `${palette.moss}66`;
-    for (let i = 0; i < 34; i++) {
-      ctx.beginPath();
-      ctx.ellipse(Math.random() * 256, Math.random() * 256, 3 + Math.random() * 10, 1.5 + Math.random() * 5, Math.random() * Math.PI, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = this.quality === 'high' ? 8 : 2;
-    return tex;
   }
 
   private addBraziers() {
@@ -692,35 +626,46 @@ export class Game3D {
     return sky;
   }
 
+  private texLoader = new THREE.TextureLoader();
+
+  /** Photoscanned CC0 PBR map (Poly Haven), served as WebP from /textures. */
+  private photoTex(file: string, srgb: boolean, rx = 1, ry = rx): THREE.Texture {
+    const t = this.texLoader.load('/textures/' + file + '.webp');
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(rx, ry);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = this.quality === 'high' ? Math.min(8, this.renderer.capabilities.getMaxAnisotropy()) : 2;
+    return t;
+  }
+
+  /** Diffuse + normal pair for a photoscanned surface. */
+  private photoMat(name: string, rx: number, ry: number, params: THREE.MeshStandardMaterialParameters = {}) {
+    return new THREE.MeshStandardMaterial({
+      map: this.photoTex(name + '_diff', true, rx, ry),
+      normalMap: this.photoTex(name + '_nor', false, rx, ry),
+      roughness: 0.95,
+      metalness: 0,
+      ...params,
+    });
+  }
+
+  /** Image-based lighting from a real dusk sky so PBR surfaces read as physical. */
+  private loadEnvironment() {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    new HDRLoader().load('/textures/dusk_1k.hdr', (hdr) => {
+      if (this.disposed) { hdr.dispose(); pmrem.dispose(); return; }
+      hdr.mapping = THREE.EquirectangularReflectionMapping;
+      const env = pmrem.fromEquirectangular(hdr).texture;
+      this.scene.environment = env;
+      this.scene.environmentIntensity = 0.42 - this.curNight * 0.3;
+      hdr.dispose(); pmrem.dispose();
+    }, undefined, () => pmrem.dispose());
+  }
+
   // Neutral-luminance detail textures: the material's color supplies the hue.
-  private texBark: THREE.CanvasTexture | null = null;
   private texStone: THREE.CanvasTexture | null = null;
   private texLeaf: THREE.CanvasTexture | null = null;
   private texGrass: THREE.CanvasTexture | null = null;
-
-  private getBarkTexture(): THREE.CanvasTexture {
-    if (this.texBark) return this.texBark;
-    const c = document.createElement('canvas'); c.width = c.height = 128;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#b8b0a6'; ctx.fillRect(0, 0, 128, 128);
-    for (let i = 0; i < 46; i++) {
-      const x = Math.random() * 128;
-      const w = 1 + Math.random() * 3;
-      const v = 60 + Math.floor(Math.random() * 90);
-      ctx.fillStyle = `rgba(${v},${v - 8},${v - 16},0.55)`;
-      ctx.fillRect(x, 0, w, 128);
-    }
-    for (let i = 0; i < 9; i++) { // knots
-      const x = Math.random() * 128, y = Math.random() * 128;
-      ctx.strokeStyle = 'rgba(40,32,24,0.5)'; ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.ellipse(x, y, 3 + Math.random() * 4, 6 + Math.random() * 6, 0, 0, 7); ctx.stroke();
-    }
-    this.texBark = new THREE.CanvasTexture(c);
-    this.texBark.colorSpace = THREE.SRGBColorSpace;
-    this.texBark.wrapS = this.texBark.wrapT = THREE.RepeatWrapping;
-    this.texBark.repeat.set(2, 2);
-    return this.texBark;
-  }
 
   private getStoneTexture(): THREE.CanvasTexture {
     if (this.texStone) return this.texStone;
@@ -808,11 +753,10 @@ export class Game3D {
     // canopies built from noise-displaced ellipsoids (deciduous) or smooth
     // jittered cones (firs) — no faceted "block" trees.
     const g = new THREE.Group();
-    const bark = this.getBarkTexture();
     const trunkGeo = jitterGeometry(new THREE.CylinderGeometry(radius * 0.15, radius * 0.34, radius * 2.6, 10, 4), radius * 0.04);
     const trunk = new THREE.Mesh(
       trunkGeo,
-      new THREE.MeshStandardMaterial({ color: 0x5b4634, roughness: 1, map: bark, bumpMap: bark, bumpScale: 1.4 })
+      this.photoMat('bark_brown_02', 1, 2, { color: 0xa89a8a })
     );
     trunk.position.y = radius * 1.3;
     trunk.rotation.z = (Math.random() - 0.5) * 0.09;
@@ -821,15 +765,13 @@ export class Game3D {
     // Crown of alpha-cutout foliage cards: reads as a volumetric leafy canopy
     // from every angle (including first person), not as geometric solids.
     const canopy = new THREE.Group();
-    const tint = new THREE.Color(accent).offsetHSL(0, -0.06, (Math.random() - 0.5) * 0.08);
+    const tint = new THREE.Color(accent).lerp(FOLIAGE_GREEN, 0.55).offsetHSL(0, -0.12, -0.06 + (Math.random() - 0.5) * 0.08);
     const leafMat = new THREE.MeshStandardMaterial({
       color: tint,
       map: this.getLeafTexture(),
       alphaTest: 0.45,
       side: THREE.DoubleSide,
       roughness: 0.95,
-      emissive: new THREE.Color(accent).multiplyScalar(0.05),
-      emissiveIntensity: 0.1,
     });
     const cardGeo = new THREE.PlaneGeometry(radius * 2.5, radius * 2.0);
     const cards = hi ? 9 : 6;
@@ -853,8 +795,7 @@ export class Game3D {
   private makeRock(x: number, y: number, radius: number, hi: boolean): THREE.Group {
     // Natural boulders: subdivided icosahedra displaced by noise + stone relief.
     const g = new THREE.Group();
-    const stone = this.getStoneTexture();
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x858b91, roughness: 0.94, map: stone, bumpMap: stone, bumpScale: 1.6 });
+    const stoneMat = this.photoMat('rock_boulder_dry', 1.5, 1.5, { color: 0xc2bcb2 });
     const main = new THREE.Mesh(jitterGeometry(new THREE.IcosahedronGeometry(radius, 2), radius * 0.16), stoneMat);
     main.scale.set(1, 0.74 + Math.random() * 0.3, 1);
     main.position.y = radius * 0.45;
@@ -862,7 +803,7 @@ export class Game3D {
     main.castShadow = hi; main.receiveShadow = true; g.add(main);
     const cap = new THREE.Mesh(
       jitterGeometry(new THREE.IcosahedronGeometry(radius * 0.72, 1), radius * 0.08),
-      new THREE.MeshStandardMaterial({ color: 0x6d854e, roughness: 0.96 })
+      this.photoMat('leafy_grass', 0.6, 0.6, { color: 0x9aa37c })
     );
     cap.position.y = radius * 0.92; cap.scale.y = 0.38; g.add(cap);
     const n = 2 + Math.floor(Math.random() * 2);
@@ -898,8 +839,7 @@ export class Game3D {
 
   private makeRuin(x: number, y: number, radius: number, hi: boolean): THREE.Group {
     const g = new THREE.Group();
-    const stoneTex = this.getStoneTexture();
-    const stone = new THREE.MeshStandardMaterial({ color: 0x6b668a, emissive: 0x17122a, emissiveIntensity: 0.12, roughness: 0.88, map: stoneTex, bumpMap: stoneTex, bumpScale: 1.5 });
+    const stone = this.photoMat('rock_wall_08', 1, 2, { color: 0x9a96a6 });
     const h = radius * 3.1 * (0.7 + Math.random() * 0.6);
     // Weathered fluted column: smooth, slightly eroded
     const col = new THREE.Mesh(jitterGeometry(new THREE.CylinderGeometry(radius * 0.5, radius * 0.64, h, 14, 5), radius * 0.05), stone);
@@ -1458,6 +1398,7 @@ export class Game3D {
           kind: 'unit',
           name: 'Soldado',
           label,
+          ring,
           lastPos: new THREE.Vector3(u.x, 0, u.y),
         };
         this.units.set(id, entity);
@@ -1470,6 +1411,7 @@ export class Game3D {
       const removeUnit = (_u: unknown, id: string) => {
         const unit = this.units.get(id);
         if (unit) { this.scene.remove(unit.group); disposeGroup(unit.group); this.units.delete(id); }
+        if (this.selectedUnits.delete(id)) this.refreshSelection();
       };
       if (state.units) {
         $(state).units.onAdd(addUnit);
@@ -1662,6 +1604,18 @@ export class Game3D {
         return;
       }
       this.updateAim(e);
+      if (this.dragSel && this.dragSel.id === e.pointerId) {
+        const w = e.clientX - this.dragSel.x, h = e.clientY - this.dragSel.y;
+        if (!this.dragSel.moved && Math.hypot(w, h) > 10) this.dragSel.moved = true;
+        const box = document.getElementById('selbox3d');
+        if (box && this.dragSel.moved) {
+          box.style.display = 'block';
+          box.style.left = Math.min(e.clientX, this.dragSel.x) + 'px';
+          box.style.top = Math.min(e.clientY, this.dragSel.y) + 'px';
+          box.style.width = Math.abs(w) + 'px';
+          box.style.height = Math.abs(h) + 'px';
+        }
+      }
     });
     canvas.addEventListener('pointerdown', (e) => {
       this.audio.ensure();
@@ -1671,6 +1625,9 @@ export class Game3D {
         if (this.buildMode === 'wall') { this.wallDragStart = this.groundPoint(e); return; }
         this.confirmBuild();
         return;
+      }
+      if (e.button === 2 && this.cameraMode !== 'first' && this.selectedUnits.size > 0) {
+        this.commandUnits(e); e.preventDefault(); return;
       }
       if (e.button === 2 && !this.buildMode) { this.mouseBlock = true; e.preventDefault(); return; }
       if (this.cameraMode === 'first') {
@@ -1692,6 +1649,17 @@ export class Game3D {
       // harvests it (walking into range first); empty ground just moves.
       // Right-click is a direct attack.
       if (e.button === 2) return;
+      const isMouse = e.pointerType === 'mouse';
+      if (isMouse) {
+        const uid = this.ownUnitAt(e.clientX, e.clientY);
+        if (uid) {
+          if (!e.shiftKey) this.selectedUnits.clear();
+          this.selectedUnits.add(uid);
+          this.refreshSelection();
+          this.audio.sfx('click');
+          return;
+        }
+      }
       const picked = this.pickAt(e);
       if (picked?.kind === 'enemy') {
         this.pendingAction = { kind: 'attack', id: picked.id };
@@ -1701,6 +1669,11 @@ export class Game3D {
         this.pendingAction = { kind: 'harvest', id: picked.id };
         const n = (this.room.state as RealmRoomState).resources?.get(picked.id);
         if (n) this.spawnMoveMarker(new THREE.Vector3(n.x, 0, n.y), 0x7fe3a0);
+      } else if (!isMouse && this.touchCommand && this.selectedUnits.size > 0) {
+        this.commandUnits(e);
+      } else if (isMouse) {
+        // resolved on release: a click walks the hero, a drag selects soldiers
+        this.dragSel = { x: e.clientX, y: e.clientY, id: e.pointerId, moved: false };
       } else {
         this.pendingAction = null;
         this.setMoveTargetFromPointer(e);
@@ -1708,6 +1681,19 @@ export class Game3D {
     });
     canvas.addEventListener('pointerup', (e) => {
       if (e.button === 2) { this.mouseBlock = false; return; }
+      if (this.dragSel && this.dragSel.id === e.pointerId) {
+        const ds = this.dragSel;
+        this.dragSel = null;
+        const box = document.getElementById('selbox3d');
+        if (box) box.style.display = 'none';
+        if (ds.moved) this.boxSelect(ds.x, ds.y, e.clientX, e.clientY, e.shiftKey);
+        else {
+          if (!e.shiftKey && this.selectedUnits.size) { this.selectedUnits.clear(); this.refreshSelection(); }
+          this.pendingAction = null;
+          this.setMoveTargetFromPointer(e);
+        }
+        return;
+      }
       if (this.cameraMode === 'first' && this.lookId === e.pointerId) {
         // quick tap/click = attack — unless this click just captured the mouse
         if (document.pointerLockElement !== canvas && this.lookMoved < 12 && performance.now() - this.lookStart < 320) {
@@ -1726,6 +1712,92 @@ export class Game3D {
   }
 
   private queueBasicAttack() { this.queuedAbility = 'basic'; }
+
+  /** Screen position of a world point, or null when behind the camera. */
+  private toScreen(p: THREE.Vector3): { x: number; y: number } | null {
+    const v = p.clone(); v.y += 20; v.project(this.camera);
+    if (v.z > 1) return null;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height };
+  }
+
+  private ownUnitIds(): string[] {
+    const out: string[] = [];
+    (this.room.state as RealmRoomState).units?.forEach((u, id) => { if (u.ownerId === this.localId && u.isAlive) out.push(id); });
+    return out;
+  }
+
+  private ownUnitAt(cx: number, cy: number): string | null {
+    let best: string | null = null, bestD = 30;
+    for (const id of this.ownUnitIds()) {
+      const ent = this.units.get(id); if (!ent) continue;
+      const s = this.toScreen(ent.group.position); if (!s) continue;
+      const d = Math.hypot(s.x - cx, s.y - cy);
+      if (d < bestD) { bestD = d; best = id; }
+    }
+    return best;
+  }
+
+  private boxSelect(x0: number, y0: number, x1: number, y1: number, add: boolean) {
+    const [l, r] = [Math.min(x0, x1), Math.max(x0, x1)];
+    const [t, b] = [Math.min(y0, y1), Math.max(y0, y1)];
+    if (!add) this.selectedUnits.clear();
+    for (const id of this.ownUnitIds()) {
+      const ent = this.units.get(id); if (!ent) continue;
+      const s = this.toScreen(ent.group.position);
+      if (s && s.x >= l && s.x <= r && s.y >= t && s.y <= b) this.selectedUnits.add(id);
+    }
+    this.refreshSelection();
+    if (this.selectedUnits.size) this.audio.sfx('click');
+  }
+
+  private selectAllUnits() {
+    const ids = this.ownUnitIds();
+    if (!ids.length) { this.showToast('Sin tropas: construye un cuartel (4) para reclutar soldados'); return; }
+    this.selectedUnits = new Set(ids);
+    this.refreshSelection();
+    this.audio.sfx('click');
+  }
+
+  private clearUnitSelection() {
+    if (!this.selectedUnits.size) return;
+    this.selectedUnits.clear();
+    this.touchCommand = false;
+    this.refreshSelection();
+  }
+
+  private refreshSelection() {
+    this.units.forEach((ent, id) => {
+      if (!ent.ring) return;
+      const sel = this.selectedUnits.has(id);
+      const mat = ent.ring.material as THREE.MeshBasicMaterial;
+      const own = (this.room.state as RealmRoomState).units?.get(id)?.ownerId === this.localId;
+      mat.color.set(sel ? 0x8dffa6 : own ? 0xf0c96f : 0x9fc5eb);
+      mat.opacity = sel ? 0.95 : 0.55;
+      ent.ring.scale.setScalar(sel ? 1.45 : 1);
+    });
+    const hint = document.getElementById('armyhint3d');
+    if (hint) {
+      const n = this.selectedUnits.size;
+      hint.style.display = n ? 'block' : 'none';
+      const touch = window.matchMedia?.('(pointer: coarse)').matches;
+      hint.textContent = n
+        ? (touch ? '⚔ ' + n + ' soldados · toca el suelo para ordenar' : '⚔ ' + n + ' soldados · clic derecho: ordenar · Esc: soltar')
+        : '';
+    }
+    const tb = document.querySelector<HTMLElement>('#ab3d button[data-act="army"]');
+    if (tb) tb.style.outline = this.touchCommand ? '2px solid #8dffa6' : '';
+  }
+
+  private commandUnits(e: PointerEvent) {
+    const p = this.groundPoint(e);
+    if (!p) return;
+    const ids = [...this.selectedUnits].filter((id) => this.units.has(id));
+    if (!ids.length) { this.clearUnitSelection(); return; }
+    this.room.send(MSG.UNIT_COMMAND, { ids, x: p.x, y: p.z });
+    this.spawnMoveMarker(p, 0x8dffa6);
+    this.audio.sfx('horn');
+  }
 
   private toggleCamera() {
     const order: Array<'iso' | 'third' | 'first'> = ['iso', 'third', 'first'];
@@ -1762,7 +1834,7 @@ export class Game3D {
       // Browsers may deny pointer lock from a keypress — the first click will
       // capture it; until then drag-look works as a fallback.
       this.tryPointerLock();
-      this.showToast('1ª persona: clic captura el ratón · WASD · clic izq. atacar · clic der. bloquear · Espacio esquivar');
+      this.showToast('1ª persona: clic captura el ratón · WASD · Shift correr · clic izq. atacar · clic der. bloquear · Espacio esquivar');
     }
   }
 
@@ -1897,7 +1969,8 @@ export class Game3D {
     const wasDown = !!this.keys[code];
     this.keys[code] = down;
     if (!down) return;
-    if ((code === 'Space' || code === 'ShiftLeft' || code === 'ShiftRight') && !wasDown) { this.dodgeQueued = true; return; }
+    if (code === 'Space' && !wasDown) { this.dodgeQueued = true; return; }
+    if (code === 'ShiftLeft' || code === 'ShiftRight') return; // sprint is read while held
     this.audio.ensure();
     if (code === 'KeyM') { const m = this.audio.toggleMute(); this.showToast(m ? '🔇 Sonido silenciado (M)' : '🔊 Sonido activado'); return; }
     if (code === 'Escape' && this.settingsOpen) this.closeSettings();
@@ -1906,12 +1979,13 @@ export class Game3D {
     else if (code === 'KeyF') this.tryHarvest();
     else if (code === 'KeyB') this.toggleBuildMenu();
     else if (code === 'KeyV') this.toggleCamera();
+    else if (code === 'KeyG') this.selectAllUnits();
     else if (code === 'Digit1') this.selectBuild('campfire');
     else if (code === 'Digit2') this.selectBuild('totem');
     else if (code === 'Digit3') this.selectBuild('wall');
     else if (code === 'Digit4') this.selectBuild('barracks');
     else if (code === 'Digit5') this.selectBuild('shelter');
-    else if (code === 'Escape') this.cancelBuild();
+    else if (code === 'Escape') { this.cancelBuild(); this.clearUnitSelection(); }
   }
 
   private updateAim(e: PointerEvent) {
@@ -2001,6 +2075,8 @@ export class Game3D {
     this.blockHeld = block;
     const dodge = this.dodgeQueued;
     this.dodgeQueued = false;
+    const sprint = !block && (dx !== 0 || dy !== 0) && (!!this.keys['ShiftLeft'] || !!this.keys['ShiftRight']);
+    this.sprinting = sprint;
 
     let abilityKey: AbilityKey | null = null;
     if (!block) {
@@ -2031,7 +2107,7 @@ export class Game3D {
     const aim = this.cameraMode === 'first' ? this.aim
       : abilityKey === 'e' ? this.aim
       : abilityKey ? this.autoAim() : this.aim;
-    return { seq: this.seq++, dx, dy, abilityKey, aimX: aim.x, aimY: aim.z, timestamp: Date.now(), block, dodge };
+    return { seq: this.seq++, dx, dy, abilityKey, aimX: aim.x, aimY: aim.z, timestamp: Date.now(), block, dodge, sprint };
   }
 
   /**
@@ -2311,9 +2387,10 @@ export class Game3D {
   private applyDayNight(nf: number, time: number) {
     this.curNight = nf;
     if (this.sunLight) this.sunLight.intensity = 1.85 - nf * 1.45;
-    if (this.hemiLight) this.hemiLight.intensity = 0.7 - nf * 0.46;
-    if (this.ambLight) this.ambLight.intensity = 0.36 - nf * 0.2;
+    if (this.hemiLight) this.hemiLight.intensity = 0.55 - nf * 0.36;
+    if (this.ambLight) this.ambLight.intensity = 0.24 - nf * 0.14;
     if (this.rimLight) this.rimLight.intensity = 0.78 - nf * 0.4;
+    if (this.scene.environment) this.scene.environmentIntensity = 0.42 - nf * 0.3;
     const fog = this.scene.fog as THREE.FogExp2 | null;
     if (fog && 'density' in fog) fog.density = 0.00082 + nf * 0.0005;
     if (this.skyMat) this.skyMat.color.setScalar(1 - nf * 0.52);
@@ -2497,7 +2574,7 @@ export class Game3D {
       if (this.fpRig) {
         const yawVel = angleDelta(this.yaw, this.lastYaw) / Math.max(dt, 0.001);
         const pitchVel = (this.pitch - this.lastPitch) / Math.max(dt, 0.001);
-        this.fpRig.update(dt, time, { speed: moveSpeed, yawVel, pitchVel, blocking: this.blockHeld });
+        this.fpRig.update(dt, time, { speed: moveSpeed, yawVel, pitchVel, blocking: this.blockHeld, sprint: this.sprinting });
       }
       this.lastYaw = this.yaw; this.lastPitch = this.pitch;
     } else if (this.cameraMode === 'third' && me) {
@@ -2524,7 +2601,7 @@ export class Game3D {
       this.shakeAmt = Math.max(0, this.shakeAmt - dt * 3.2);
     }
     this.fovKick = Math.max(0, this.fovKick - dt * 3.2);
-    const baseFov = this.cameraMode === 'first' ? 80 : this.cameraMode === 'third' ? 62 : 50;
+    const baseFov = (this.cameraMode === 'first' ? 80 : this.cameraMode === 'third' ? 62 : 50) + (this.sprinting ? (this.cameraMode === 'first' ? 9 : 4) : 0);
     const targetFov = baseFov + Math.sin(this.fovKick * Math.PI) * 9;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 12);
@@ -2696,6 +2773,10 @@ export class Game3D {
           width:7px;height:7px;border:2px solid rgba(255,230,170,.95);border-radius:50%;pointer-events:none;z-index:3;
           box-shadow:0 0 6px rgba(0,0,0,.9),inset 0 0 3px rgba(0,0,0,.6)}
         #game-hud3d #cross3d.hit{animation:hit3d .22s ease-out}
+        #game-hud3d #selbox3d{position:fixed;display:none;border:1px solid rgba(141,255,166,.9);background:rgba(141,255,166,.08);pointer-events:none;z-index:4}
+        #game-hud3d #armyhint3d{position:absolute;display:none;bottom:calc(env(safe-area-inset-bottom,0px) + 86px);left:50%;transform:translateX(-50%);
+          font-family:'Cinzel',Georgia,serif;font-size:12px;letter-spacing:1px;color:#d9ffe1;background:rgba(8,14,10,.78);
+          border:1px solid rgba(141,255,166,.4);border-radius:6px;padding:6px 14px;pointer-events:none;white-space:nowrap}
         @keyframes hit3d{0%{transform:translate(-50%,-50%) scale(2.2) rotate(45deg);border-color:#fff;border-radius:2px}
           100%{transform:translate(-50%,-50%) scale(1)}}
         #game-hud3d .ftext3d{position:absolute;left:0;top:0;font-family:'Cinzel',Georgia,serif;font-weight:800;
@@ -2824,6 +2905,7 @@ export class Game3D {
       </div>
       <div id="mcode3d">⚑ ——</div>
       <div id="dmgvig3d"></div><div id="flash3d"></div>
+      <div id="selbox3d"></div><div id="armyhint3d"></div>
       <div id="cross3d"></div>
       <div id="starthint3d"></div>
       <div id="charpanel3d"><div class="card" id="charcard3d"></div></div>
@@ -2887,7 +2969,7 @@ export class Game3D {
       const isTouch = window.matchMedia?.('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
       hintEl.innerHTML = isTouch
         ? '👆 <b>Toca el suelo</b> para moverte<br>Toca un <b>enemigo</b> para atacarlo · 🛡 bloquea justo antes del golpe para <b>parar y contraatacar</b> · 💨 esquiva'
-        : '🖱️ <b>Clic</b>: moverte · clic en <b>enemigo</b>: atacar · clic en <b>recurso</b>: recolectar<br>🛡 Clic derecho / X: bloquear (justo a tiempo = <b>parada y contraataque</b>) · Espacio/Shift: esquivar<br>⌨️ C héroe · 1-5 construir · V vista · Q/E/R habilidades';
+        : '🖱️ <b>Clic</b>: moverte · clic en <b>enemigo</b>: atacar · clic en <b>recurso</b>: recolectar<br>🛡 Clic derecho / X: bloquear (justo a tiempo = <b>parada y contraataque</b>) · Espacio: esquivar · Shift: correr<br>⚔ Arrastra para seleccionar tropas (G: todas) · clic derecho: ordenar<br>⌨️ C héroe · 1-5 construir · V vista · Q/E/R habilidades';
       window.setTimeout(() => {
         hintEl.style.opacity = '0';
         window.setTimeout(() => hintEl.remove(), 900);
@@ -3263,6 +3345,8 @@ export class Game3D {
         #ab3d button[data-act="block"]::before{content:"🛡"} #ab3d button[data-act="block"]::after{content:"Bloquear"}
         #ab3d button[data-act="dodge"]{background:rgba(60,140,120,.66)}
         #ab3d button[data-act="dodge"]::before{content:"💨"} #ab3d button[data-act="dodge"]::after{content:"Esquivar"}
+        #ab3d button[data-act="army"]{background:rgba(70,110,60,.7)}
+        #ab3d button[data-act="army"]::before{content:"⚔"} #ab3d button[data-act="army"]::after{content:"Tropas"}
         #ab3d button:active{transform:scale(.9)}
       </style>
       <div id="joy3d"><div id="joythumb3d"></div></div>
@@ -3270,6 +3354,7 @@ export class Game3D {
         <button data-ab="q">Q</button><button class="basic" data-ab="basic">⚔</button>
         <button data-ab="e">E</button><button data-ab="r">R</button>
         <button data-act="block">B</button><button data-act="dodge">D</button>
+        <button data-act="army">T</button>
         <button class="harv" data-act="harvest">✋</button>
       </div>`;
     overlay.appendChild(wrap);
@@ -3294,6 +3379,10 @@ export class Game3D {
         if (btn.dataset.act === 'harvest') this.tryHarvest();
         else if (btn.dataset.act === 'block') this.touchBlock = true;
         else if (btn.dataset.act === 'dodge') this.dodgeQueued = true;
+        else if (btn.dataset.act === 'army') {
+          if (this.touchCommand) this.clearUnitSelection();
+          else { this.selectAllUnits(); this.touchCommand = this.selectedUnits.size > 0; this.refreshSelection(); }
+        }
         else this.queuedAbility = btn.dataset.ab as AbilityKey;
       });
       if (btn.dataset.act === 'block') {
@@ -3345,7 +3434,6 @@ export class Game3D {
     }
     this.bursts.length = 0;
     this.glowTex?.dispose();
-    this.texBark?.dispose();
     this.texStone?.dispose();
     if (this.fireflies) disposeGroup(this.fireflies);
     this.audio.dispose();
