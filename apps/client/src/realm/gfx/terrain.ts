@@ -161,7 +161,7 @@ void main(){
   float amp=mix(.2,.52,open)*mix(1.,.35,smoothstep(150.,2200.,d));
   vec3 n=normalize(vec3(a.x*amp,1.,a.y*amp));
   float sh=farSun(vP)*cloudShade(vP.xz);
-  float fr=.02+.98*pow(1.-max(dot(n,V),0.),5.);fr=mix(fr,fr*.7,smoothstep(300.,3000.,d));
+  float fr=.02+.98*pow(1.-sat(dot(n,V)),5.);fr=mix(fr,fr*.7,smoothstep(300.,3000.,d));
   vec3 R=reflect(-V,n);R.y=abs(R.y)+.01;R=normalize(R);
   vec3 ref=skyBase(R);float occ=0.,lh=0.;vec3 Q=reflect(-V,normalize(vec3(a.x*amp*.16,1.,a.y*amp*.16)));Q.y=abs(Q.y)+.004;
   float t=6.;for(int i=0;i<11;i++){vec3 q=vP+Q*t;float g=groundH(q.xz)+6.*smoothstep(3.,14.,groundH(q.xz)),k=smoothstep(0.,.05,(g-q.y)/t);if(k>occ){occ=k;lh=g;}t*=1.62;}

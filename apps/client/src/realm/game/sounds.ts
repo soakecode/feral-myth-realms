@@ -1,0 +1,56 @@
+import type { Fn, S } from './synth.js';
+
+/*
+ * Weapons, movement and story sounds. Every one is a transient, a body and a tail.
+ * Filter state (lp, hp, bp) and oscillator phase (ph) are kept per index, so each layer uses its own.
+ * ring() takes oscillator indices 0 to n-1: other oscillators beside it start at 8.
+ */
+const E = Math.exp;
+const env = (t: number, a: number, d: number) => Math.min(1, t / a) * E(-Math.max(0, t - a) / d);
+const ring = (s: S, t: number, fs: number[], d: number) => {
+  let x = 0; for (let k = 0; k < fs.length; k++) x += s.ph(fs[k] * (1 + s.r[k] * 0.02), k) * E(-t / (d / (1 + k * 0.5))) * (1 / (1 + k * 0.4)); return x;
+};
+const chime = (notes: number[], gap: number, d: number): Fn => (t, _i, s) => {
+  let x = 0; for (let k = 0; k < notes.length && t >= k * gap; k++) x += (s.ph(notes[k], k) + 0.35 * s.ph(notes[k] * 2.01, k + 9)) * env(t - k * gap, 0.006, d); return x;
+};
+/** A short filtered-noise knock starting at `at`. */
+const knock = (s: S, t: number, at: number, f: number, rate: number, k: number) => (t < at ? 0 : s.lp(s.n(), f, k) * E(-(t - at) * rate));
+
+// chords and bells used by the story cues
+const GIFT = chime([440, 554, 659, 880], 0.11, 0.42), MEMORY = chime([784, 932, 1175, 1397], 0.19, 0.55);
+
+export const MORE: Record<string, [number, number, Fn]> = {
+  // ---- guns ----
+  colmillo: [0.45, 1, (t, _i, s) => s.hp(s.n(), 2200) * E(-t * 120) * 1.2 + Math.tanh(s.ph(62 + 190 * E(-t * 30), 8) * 2.5) * E(-t * 13) + s.lp(s.n(), 2600 * E(-t * 14) + 180) * E(-t * 11) * 1.1 + ring(s, t, [587, 1471, 2349], 0.09) * 0.22],
+  enjambre: [0.16, 4, (t, _i, s) => s.hp(s.n(), 2800) * E(-t * 140) + s.bp(s.n(), 1500 + s.v * 130, 1.6) * E(-t * 38) * 0.8 + s.ph(110 + 260 * E(-t * 55) + s.v * 8) * E(-t * 34) * 0.8 + s.ph(2600 - t * 5000 + s.v * 90, 1) * E(-t * 42) * 0.18],
+  trueno: [0.8, 1, (t, _i, s) => s.n() * E(-t * 90) * 0.9 + Math.tanh(s.lp(s.n(), 3200 * E(-t * 10) + 140) * 3) * E(-t * 9) + s.ph(44 + 110 * E(-t * 22)) * E(-t * 6.5) * 1.1 + s.lp(s.n(), 260, 1) * env(t, 0.06, 0.22) * (1 + 0.6 * Math.sin(t * 41)) * 1.4],
+  rugido: [0.5, 1, (t, _i, s) => s.ph(58 + 150 * E(-t * 26)) * E(-t * 11) * 1.3 + s.lp(s.n(), 900) * E(-t * 30) + s.bp(s.n(), 380 - t * 420, 3, 1) * env(t, 0.05, 0.12) * 0.7 + s.ph(930, 1) * E(-t * 70) * 0.25],
+  ojo: [1.1, 1, (t, _i, s) => s.hp(s.n(), 3000) * E(-t * 75) * 1.4 + s.ph(70 + 300 * E(-t * 38)) * E(-t * 14) + s.bp(s.n(), 2400 * E(-t * 1.6) + 300, 2.5) * env(t, 0.05, 0.3) * 0.5 + (s.ph(1976, 1) + s.ph(1991, 2)) * env(t, 0.04, 0.26) * 0.08],
+  aliento: [0.2, 3, (t, _i, s) => { const e = env(t, 0.025, 0.09); return (Math.tanh(s.ph(118 + s.v * 6) * 4) * 0.35 + s.hp(s.n(), 1800) * (Math.random() < 0.12 ? 1.4 : 0.12) + s.bp(s.n(), 3400 + s.v * 350, 4) * 0.35 + s.ph(1244 + 40 * Math.sin(t * 190), 1) * 0.18) * e; }],
+  cargaA: [0.25, 1, (t, _i, s) => knock(s, t, 0, 3800, 110, 0) * 0.9 + knock(s, t, 0.07, 1500, 45, 1) * 1.2 + (t < 0.07 ? 0 : s.ph(240 - t * 300) * E(-(t - 0.07) * 30) * 0.6) + s.bp(s.n(), 2600 - t * 4000, 3) * env(t, 0.05, 0.05) * 0.25],
+  cargaB: [0.45, 1, (t, _i, s) => knock(s, t, 0, 1800, 50, 0) * 1.2 + knock(s, t, 0.11, 4200, 90, 1) * 0.9 + s.ph(190) * E(-t * 40) * 0.5 + (t < 0.14 ? 0 : (s.ph(523 + (t - 0.14) * 900, 1) + 0.6 * s.ph(1046 + (t - 0.14) * 1800, 2)) * env(t - 0.14, 0.09, 0.09) * 0.35)],
+  vacio: [0.09, 1, (t, _i, s) => s.hp(s.n(), 2400) * E(-t * 170) + s.ph(1650) * E(-t * 90) * 0.35 + knock(s, t, 0.035, 2600, 140, 0) * 0.5],
+  cambio: [0.32, 1, (t, _i, s) => s.bp(s.n(), 700 + t * 3600, 1.6) * env(t, 0.07, 0.04) * 0.7 + knock(s, t, 0.13, 2800, 60, 0) + (t < 0.13 ? 0 : (s.ph(610) + s.ph(1430, 1) * 0.6) * E(-(t - 0.13) * 34) * 0.3)],
+  boomG: [1.4, 1, (t, _i, s) => s.n() * E(-t * 55) * 0.8 + Math.tanh(s.lp(s.n(), 2200 * E(-t * 5) + 70) * 3.5) * E(-t * 3.6) * 1.1 + s.ph(30 + 78 * E(-t * 9)) * E(-t * 3.2) * 1.3 + s.hp(s.n(), 2600, 1) * (Math.random() < 0.04 ? 1.5 : 0) * env(t, 0.15, 0.35)],
+  ballesta: [0.4, 1, (t, _i, s) => s.hp(s.n(), 1900) * E(-t * 130) + s.ph(96 + 120 * E(-t * 40)) * E(-t * 17) + s.ph(212 + 16 * Math.sin(t * 160), 1) * E(-t * 13) * 0.45 + s.bp(s.n(), 2400 - t * 3600, 2) * env(t, 0.03, 0.09) * 0.45],
+  // ---- hits ----
+  rebote: [0.25, 3, (t, _i, s) => s.hp(s.n(), 3000) * E(-t * 130) * 0.8 + s.ph((2900 + s.v * 520) * (1 - t * (1.4 + s.v * 0.3)) + 90 * Math.sin(t * 230)) * env(t, 0.004, 0.06) * 0.7 + s.bp(s.n(), 4200 - t * 9000, 6) * E(-t * 20) * 0.2],
+  toque: [0.06, 1, (t, _i, s) => s.hp(s.n(), 3500) * E(-t * 300) * 0.7 + s.ph(1900) * E(-t * 95) + s.ph(820, 1) * E(-t * 120) * 0.5],
+  cabeza: [0.18, 1, (t, _i, s) => s.hp(s.n(), 4000) * E(-t * 220) + ring(s, t, [2350, 3520, 5270], 0.055) * 0.7 + s.ph(300, 8) * E(-t * 80) * 0.4],
+  baja: [0.25, 1, (t, _i, s) => s.lp(s.n(), 1400) * E(-t * 70) + s.ph(150 + 180 * E(-t * 40)) * E(-t * 24) * 0.9 + (t < 0.06 ? 0 : (s.ph(1175, 1) + 0.5 * s.ph(1760, 2)) * E(-(t - 0.06) * 24) * 0.45)],
+  caeEscudo: [0.8, 1, (t, _i, s) => s.hp(s.n(), 2400) * E(-t * 18) * 0.9 + ring(s, t, [1319, 1865, 2637, 3951], 0.2) * 0.35 + s.hp(s.n(), 5000, 1) * (Math.random() < 0.06 ? 2 : 0) * env(t, 0.04, 0.2) + s.ph(60 + 420 * E(-t * 9), 8) * E(-t * 7) * 0.7],
+  // ---- movement ----
+  gancho: [0.6, 1, (t, _i, s) => s.ph(80 + 130 * E(-t * 30)) * E(-t * 16) + s.bp(s.n(), 900 + t * 2600, 1.5) * env(t, 0.05, 0.16) * 0.6 + (s.bp(s.n(), 3100, 7, 1) + s.ph(1870, 1) * 0.12) * (1 - ((t * 27) % 1)) ** 6 * env(t, 0.04, 0.3) * 1.2],
+  engancha: [0.3, 1, (t, _i, s) => s.hp(s.n(), 1700) * E(-t * 140) + s.lp(s.n(), 1100) * E(-t * 40) * 1.2 + s.ph(92 + 140 * E(-t * 50), 8) * E(-t * 24) + ring(s, t, [760, 1980], 0.045) * 0.25],
+  aire: [0.4, 1, (t, _i, s) => s.bp(s.n(), 500 + 2800 * Math.sin(Math.min(1, t / 0.34) * 3.14), 1.4) * env(t, 0.06, 0.09) + s.lp(s.n(), 320, 1) * env(t, 0.02, 0.07) * 1.6 + s.ph(880 - t * 1500) * env(t, 0.04, 0.07) * 0.14],
+  ala: [0.6, 1, (t, _i, s) => s.lp(s.n(), 750) * (env(t, 0.03, 0.055) + (t > 0.15 ? env(t - 0.15, 0.05, 0.12) * 0.6 : 0)) * 1.5 + s.bp(s.n(), 1900 + t * 900, 2.5, 1) * env(t, 0.22, 0.14) * 0.25 + s.ph(392 + t * 60) * env(t, 0.2, 0.13) * 0.1],
+  muro: [0.5, 1, (t, _i, s) => s.bp(s.n(), 1300 + 500 * Math.sin(t * 23), 1.2) * env(t, 0.03, 0.17) * (0.6 + 0.4 * Math.sin(t * 150)) + s.lp(s.n(), 380, 1) * env(t, 0.02, 0.2) + knock(s, t, 0, 1600, 70, 2)],
+  // ---- story ----
+  portal: [2, 1, (t, _i, s) => { const e = env(t, 0.5, 0.55); return (s.ph(55 + t * 22) * 0.8 + s.ph(110.7 + t * 45, 1) * 0.35 + s.ph(166 + t * 66, 2) * 0.2) * e + s.bp(s.n(), 240 + t * t * 900, 5) * e * 0.8 + s.ph(1480 + 500 * Math.sin(t * 13), 3) * env(t, 0.8, 0.4) * 0.09 + knock(s, t, 0, 700, 7, 1) * 0.7; }],
+  oleada: [2, 1, (t, _i, s) => { const h = s.ph(98) + 0.6 * s.ph(196.6, 1) + 0.4 * s.ph(294, 2) + 0.25 * s.ph(392.8, 3), swell = t < 0.9 ? (t / 0.9) ** 3 : E(-(t - 0.9) * 16); return s.lp(h, 280 + 900 * Math.min(1, t * 1.6)) * env(t - Math.min(t, 0.75), 0.12, 0.5) * Math.min(1, Math.max(0, t - 0.75) * 9) * 0.8 + (s.hp(s.n(), 900) * 0.35 + s.ph(220 + t * 260, 4) * 0.25) * swell + knock(s, t, 0.9, 500, 9, 1) * 1.5; }],
+  don: [1.4, 1, (t, i, s) => GIFT(t, i, s) * 0.6 + s.ph(110, 5) * env(t, 0.08, 0.45) * 0.7 + s.hp(s.n(), 4500) * env(t, 0.3, 0.3) * 0.12 + knock(s, t, 0, 900, 30, 0) * 0.5],
+  mira: [0.8, 1, (t, _i, s) => { const e = (t / 0.8) ** 1.6, f = 620 + 2300 * t * t; return (s.ph(f) * 0.6 + s.ph(f * 1.012, 1) * 0.4 + s.bp(s.n(), f * 1.5, 6) * 0.2) * e * (0.75 + 0.25 * Math.sin(t * t * 140)) + s.hp(s.n(), 3000) * E(-t * 110) * 0.3; }],
+  voz: [0.05, 5, (t, _i, s) => { const f = [330, 370, 415, 294, 349][s.v]; return (s.ph(f * (1 + t * 0.9)) + 0.22 * s.ph(f * 2, 1)) * Math.sin(Math.min(1, t / 0.05) * 3.14) ** 2 + s.lp(s.n(), 900) * E(-t * 180) * 0.08; }],
+  carta: [2.6, 1, (t, _i, s) => ring(s, t, [98, 196.5, 261, 392, 543], 1.1) * env(t, 0.008, 1.4) * 0.6 + knock(s, t, 0, 1200, 35, 0) * 0.7 + s.bp(s.n(), 560 + 240 * Math.sin(t * 2.2), 1.8) * env(Math.max(0, t - 0.25), 0.8, 0.5) * 0.45],
+  eco: [2, 1, (t, i, s) => MEMORY(t, i, s) * (0.8 + 0.2 * Math.sin(t * 31)) * 0.5 + s.ph(196, 5) * env(t, 0.35, 0.6) * 0.25 + s.hp(s.n(), 5200) * E(-t * 40) * 0.25 + s.bp(s.n(), 1800 - t * 500, 9) * env(t, 0.6, 0.45) * 0.09],
+};

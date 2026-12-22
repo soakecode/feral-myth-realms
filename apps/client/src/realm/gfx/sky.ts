@@ -61,6 +61,8 @@ void main(){
     view.scene.add(this.mesh);
     this.update(0);
   }
+  /** No sun, no moon, no stars: only the light set from outside. */
+  umbral() { this.night.value = 0; this.trueSun.value.set(0, -1, 0); }
   get isNight() { return this.night.value > 0.5; }
 
   update(hours: number) {

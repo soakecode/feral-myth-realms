@@ -33,7 +33,7 @@ export async function stage(canvas: HTMLCanvasElement, wait: Promise<Parts>) {
   const fit = () => V.resize(innerWidth, innerHeight); fit(); addEventListener('resize', fit); E.sky.hour = 7.75; E.sky.update(0); const game = new Game(E, canvas), focus = new T.Vector3();
   // the three heroes wait by the fire while the menu is open
   const spot: [number, number] = [22, 921], figs = ORDER.map((id, i) => { const f = new Figure(E.cast, [...HEROES[id].parts], HEROES[id].tint); f.x = spot[0] - (i - 1) * 2.5; f.z = spot[1] + Math.abs(i - 1) * 0.4; f.y = E.ground.y(f.x, f.z); f.yaw = Math.PI - 0.25; f.play(id === 'arcanist' ? '2H_Melee_Idle' : 'Idle', 0); return f; });
-  let near = false, who: HeroId | null = null, live = false, hud: Hud | null = null, last = performance.now(), t = 0, tired = 0, cut = true, frames = 0, sum = 0, skip = 0; const at = new T.Vector3(), aim = new T.Vector3(), atW = new T.Vector3(), aimW = new T.Vector3();
+  let near = false, who: HeroId | null = null, live = false, hud: Hud | null = null, last = performance.now(), t = 0, tired = 0, cut = true, frames = 0, sum = 0, skip = 0, settled = false, idle = 0; const at = new T.Vector3(), aim = new T.Vector3(), atW = new T.Vector3(), aimW = new T.Vector3();
   const attract = (dt: number) => {
     t += dt; E.cast.begin(); if (who) { const i = ORDER.indexOf(who), f = figs[i], wide = innerWidth > innerHeight; atW.set(f.x + Math.sin(t * 0.25) * 0.22 + (wide ? 0.95 : 0), f.y + 1.45, f.z - 3.7); aimW.set(f.x + (wide ? 0.95 : 0), f.y + (wide ? 1.05 : 0.65), f.z); }
     else { const s = Math.sin(t * 0.05); atW.set(HOME[0] + s * 7, HOME[1] + s * 1.2, HOME[2]); aimW.set(HOME[3], HOME[4], HOME[5]); }
@@ -43,16 +43,16 @@ export async function stage(canvas: HTMLCanvasElement, wait: Promise<Parts>) {
   };
   const tick = (now: number) => {
     requestAnimationFrame(tick); const raw = Math.min(0.1, (now - last) / 1000), dt = Math.min(0.05, raw); last = now; frames++; sum += raw; if (sum > 0.5) { if (hud) hud.stats = `${Math.round(frames / sum)} fps · ${V.internal.join('×')} · ${V.calls} llamadas · ${Math.round(V.tris / 1000)}k triángulos`; frames = 0; sum = 0; }
-    if (!live) { attract(dt); return; }
+    if (!live) { attract(dt); if (settled && ++idle % 12 === 0) game.foci.idle() || E.cast.idle(); return; }
     if (!game.paused) game.update(dt); hud!.update(dt); game.input.flush(); if (game.paused && ++skip % 2) return; E.frame(game.paused ? 0.0001 : raw, game.focus);
     if (SETTINGS.quality === 'auto' && !game.paused) { tired = V.frameMs > 25 && V.scale <= V.spec.minScale + 0.02 ? tired + raw : 0; if (tired > 5) { tired = 0; if (V.tier === 'high') V.setTier('medium'); else if (V.tier === 'medium') V.setTier('low'); } }
   };
-  await V.warm(); last = performance.now(); attract(0.001); requestAnimationFrame(tick); void E.arrays.load(1);
+  await V.warm(); settled = true; last = performance.now(); attract(0.001); requestAnimationFrame(tick); void E.arrays.load(1);
   return {
     show(id: HeroId | null) { who = id; E.sky.hour = id ? 7.6 : 7.75; E.sky.update(0); },
     cheer(id: HeroId) { figs[ORDER.indexOf(id)].action(id === 'arcanist' ? 'Spellcast_Raise' : 'Cheer', 1.1, true); },
-    begin(id: HeroId, save: Save | null) {
-      figs.forEach((f) => f.dispose()); figs.length = 0; game.begin(id, save); hud = game.hud = new Hud(game); document.body.append(hud.root); hud.onExit = () => location.reload(); hud.onQuality = () => { V.setTier(quality()); }; live = true; game.input.enabled = true; game.audio.start(); game.input.lock(); hud.fade(); if (!save) hud.banner('Playa del Desembarco', 'Sube por el camino. La aldea de Aliso te espera.');
+    begin(id: HeroId, save: Save | null, arcade = false) {
+      game.arcade = arcade; figs.forEach((f) => f.dispose()); figs.length = 0; game.begin(id, save); hud = game.hud = new Hud(game); document.body.append(hud.root); hud.onExit = () => location.reload(); hud.onQuality = () => { V.setTier(quality()); }; live = true; game.input.enabled = true; game.audio.start(); game.input.lock(); hud.fade(); if (arcade) game.plunge();
       addEventListener('pagehide', () => { if (game.hero.alive) game.store(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && game.hero.alive) game.store(); });
     },
     game, U, HOME,

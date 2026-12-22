@@ -1,0 +1,25 @@
+.works{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;color:#f3ecdd;font:500 15px/1.35 'Alegreya Sans','Segoe UI',sans-serif;pointer-events:none;user-select:none;-webkit-user-select:none;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.85),0 0 8px rgba(0,0,0,.35);animation:works-in .18s ease-out}
+.works[hidden]{display:none}
+.works *{box-sizing:border-box;margin:0}
+.works-info{display:flex;flex-direction:column;align-items:center;gap:1px;text-align:center}
+.works-info b{font:600 19px/1.2 Cinzel,Georgia,serif;letter-spacing:.02em;color:#e9c27a}
+.works-info p{white-space:normal;max-width:min(520px,90vw)}
+.works-info em{min-height:20px;font-style:normal;font-weight:700;color:#ff8a72}
+.works-row{display:flex;gap:8px}
+.works-cell{position:relative;width:clamp(48px,5.4vw,66px);height:74px;border-radius:9px;background:rgba(16,13,11,.78);box-shadow:0 0 0 1px rgba(0,0,0,.7),inset 0 0 0 1.5px rgba(233,194,122,.28);display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:13px 2px 5px}
+.works-cell.on{background:rgba(52,39,24,.9);box-shadow:0 0 0 1px rgba(0,0,0,.7),inset 0 0 0 2px #e9c27a,0 0 18px rgba(255,180,70,.45)}
+.works-cell u{position:absolute;left:5px;top:2px;font-size:12px;font-weight:700;text-decoration:none;color:#e9c27a}
+.works-cell svg{width:28px;height:28px;flex:none;fill:none;stroke:#f3ecdd;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.works-cell span{display:flex;flex-wrap:wrap;justify-content:center;column-gap:4px;font-size:12px;line-height:1.15;font-weight:700;font-variant-numeric:tabular-nums}
+.works-cell s{display:flex;align-items:center;gap:2px;text-decoration:none}
+.works-cell s.no{color:#ff8a72}
+.works-cell i{width:8px;height:8px;border-radius:50%;display:block}
+.works-cell i.o{background:radial-gradient(circle at 35% 30%,#ffe9a8,#c98d1e)}
+.works-cell i.w{background:#9a6a3c;border-radius:2px}
+.works-cell i.f{background:linear-gradient(135deg,#d6dde6,#6d7782);border-radius:2px}
+.works-keys{display:flex;gap:14px;font-size:14px;font-weight:600}
+.works-keys span{display:flex;gap:6px;align-items:center}
+.works-keys kbd{display:inline-grid;place-items:center;min-width:22px;height:21px;padding:0 6px;border-radius:5px;background:#f0e4c9;color:#1d150c;font:800 12.5px 'Alegreya Sans','Segoe UI',sans-serif;text-shadow:none;box-shadow:0 2px 0 #9c8a65}
+@keyframes works-in{from{opacity:0;transform:translateX(-50%) translateY(10px)}}
+@media(max-width:640px){.works-row{gap:4px}.works-cell{width:11vw}.works-keys{display:none}}
+@media(prefers-reduced-motion:reduce){.works{animation:none}}

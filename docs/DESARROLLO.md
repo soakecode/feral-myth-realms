@@ -10,14 +10,14 @@ npm run build:client
 npm run smoke
 ```
 
-- `npm test` cubre las reglas de `packages/shared` y `apps/server`. El juego de la isla se comprueba con `npm run smoke`.
-- `npm run smoke` abre la versión compilada en un Chrome limpio, empieza una partida, camina, recarga y continúa. Mide el tiempo y los KB de cada visita, y deja capturas en `apps/client/tools/.cache/`.
+- `npm test` cubre las reglas de `packages/shared` y `apps/server`, y de la isla: la coherencia de la historia, las oleadas y los dones (`apps/client/test/`).
+- `npm run smoke` abre la versión compilada en un Chrome limpio, empieza una partida, camina, recarga, continúa y entra en el Umbral. Mide el tiempo y los KB de cada visita, y deja capturas en `apps/client/tools/.cache/`.
 - También acepta una dirección: `npm run smoke -- https://feral-myth-realms.pages.dev/`.
 
 ## Inspeccionar
 
 - **`F3`** muestra imágenes por segundo, resolución interna, llamadas de dibujo y triángulos.
-- **`__fmr()`** en la consola devuelve la escena. `__fmr().game` da acceso a `hero`, `war`, `mobs` y `engine`.
+- **`__fmr()`** en la consola devuelve la escena. `__fmr().game` da acceso a `hero`, `war`, `story`, `rift`, `works`, `mobs` y `engine`.
 - **`/dev.html`**, solo en local, abre la isla sin reglas de juego. Admite `?tier=low|medium|high` y `?h=` con la hora.
 
 ## Rendimiento de referencia
@@ -29,10 +29,12 @@ Medido en un portátil con gráfica integrada Radeon Vega 8, calidad Media.
 | 1920 × 1080 | 47–60 fps, con resolución interna de unos 1400 × 790 |
 | 1280 × 720 | 54–60 fps |
 | Trabajo del procesador | unos 3 ms por fotograma |
-| Primera visita | 973 KB, lista en 6–12 s |
-| Visitas siguientes | 0 KB, lista en 2–4 s |
+| Primera visita | 1054 KB, lista en 6–12 s |
+| Visitas siguientes | 0 KB, lista en 3–6 s |
 
-Los tiempos de carga dependen mucho de la memoria libre: conviene cerrar otros programas y repetir la medida.
+Las tres primeras filas son anteriores a la historia y al Umbral, medidas con el equipo en reposo. Con Blender abierto a la vez, a 1280 × 720, la isla da 31–52 fps y el Umbral 50–54; la versión anterior da 29–45 en esas mismas condiciones.
+
+Los tiempos dependen mucho de la memoria libre y de lo que haya abierto: para saber si un cambio cuesta rendimiento, mide las dos versiones seguidas en los mismos sitios.
 
 ## Recetas
 
@@ -43,6 +45,16 @@ Los tiempos de carga dependen mucho de la memoria libre: conviene cerrar otros p
 **Añadir un enemigo.** Una entrada en `SPECS` (`game/defs.ts`) y su identificador en la guarnición de algún lugar. Las animaciones disponibles son las de `cast.bin`.
 
 **Añadir un edificio, un talento o un poder.** `BUILD`, `PERKS` y `POWER`, en `game/defs.ts`. El efecto se aplica en `game/war.ts`, `game/hero.ts` o `game/game.ts`.
+
+**Añadir una escena.** Sus líneas van en `SCENES` (`game/tale.ts`). Una línea puede ofrecer hasta tres respuestas, y cada respuesta puede dejar una marca que después se consulta con `story.has()`. Si forma parte del recorrido, necesita además un paso en `STEPS`; el orden de esa lista es el de la historia. `npm test` comprueba que las escenas obligadas existen, que las frases caben en el cuadro y que toda decisión deja su marca.
+
+**Añadir un personaje.** Una entrada en `PEOPLE` (`game/tale.ts`) y sus rasgos en `LOOKS` (`gfx/faces.ts`).
+
+**Añadir un foco.** Una entrada en `GUNS` (`game/guns.ts`) y su modelo en `SHAPES` (`gfx/foci.ts`).
+
+**Añadir una criatura o un don al Umbral.** `POOL` o `GIFTS`, en `game/waves.ts`.
+
+**Añadir una defensa.** Una entrada en `PIECES` y su modelo en `MODEL` (`game/works.ts`).
 
 **Cambiar la partida guardada.** Si `Save` deja de ser compatible, sube su versión en `game/game.ts` y en `boot.ts`. Las partidas con otra versión se ignoran.
 

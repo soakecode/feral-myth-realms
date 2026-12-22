@@ -29,13 +29,13 @@ export class Engine {
     uploadWorld(world);
     uploadPatterns(patterns.detail, patterns.noise);
     this.ground = new Ground(world);
-    this.sky = new Sky(this.view);
+    this.sky = this.view.both(() => new Sky(this.view));
     this.terrain = new Terrain(this.view);
     new Water(this.view);
     this.grass = new Grass(this.view);
     this.forest = new Forest(this.view, this.ground);
     this.scatter = new Scatter(this.view, this.ground);
-    this.cast = new CastRenderer(this.view, cast);
+    this.cast = this.view.both(() => new CastRenderer(this.view, cast));
   }
 
   /** Call after gameplay has moved the camera and pushed its figures. */
@@ -45,10 +45,12 @@ export class Engine {
     U.uTime.value = this.time;
     U.uFocus.value.copy(focus);
     cam.updateMatrixWorld();
-    this.terrain.update(cam);
-    this.grass.update(cam, (x, z) => this.ground.y(x, z));
-    this.forest.update(cam);
-    this.scatter.update(cam);
+    if (!this.view.beyond) {
+      this.terrain.update(cam);
+      this.grass.update(cam, (x, z) => this.ground.y(x, z));
+      this.forest.update(cam);
+      this.scatter.update(cam);
+    }
     this.view.render(dt);
   }
 }

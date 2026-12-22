@@ -29,6 +29,13 @@ export class Solids {
     return y;
   }
 
+  /** Lowest ceiling above a height. */
+  roof(x: number, z: number, from: number): number {
+    let y = 1e9; const a = this.at(x, z);
+    if (a) for (const s of a) { if (s.y0 < from || s.y0 >= y || s.thin) continue; const dx = x - s.x, dz = z - s.z; if (s.round ? dx * dx + dz * dz < s.hw * s.hw : Math.abs(dx * s.c - dz * s.s) < s.hw && Math.abs(dx * s.s + dz * s.c) < s.hd) y = s.y0; }
+    return y;
+  }
+
   /** Slides a body of radius `r` out of walls. Returns true when something was touched. */
   push(p: { x: number; z: number }, r: number, feet: number, tall: number, step = 0.55): boolean {
     let hit = false;
@@ -51,6 +58,28 @@ export class Solids {
       if (!moved) break;
     }
     return hit;
+  }
+  /** Upright face within `reach` of a body, for running along it or kicking off: normal and gap. */
+  wall(x: number, z: number, reach: number, feet: number, tall: number): { nx: number; nz: number; d: number; top: number } | null {
+    let best: { nx: number; nz: number; d: number; top: number } | null = null;
+    for (let i = Math.floor((x - reach) / G); i <= Math.floor((x + reach) / G); i++) for (let j = Math.floor((z - reach) / G); j <= Math.floor((z + reach) / G); j++) for (const s of this.cells.get(key(i, j)) ?? []) {
+      if (s.y1 < feet + tall || s.y0 > feet + 0.6 || (s.round && s.hw < 0.8)) continue; const dx = x - s.x, dz = z - s.z;
+      if (s.round) { const d = Math.hypot(dx, dz) - s.hw; if (d < reach && d > -0.2 && (!best || d < best.d)) best = { nx: dx / (d + s.hw), nz: dz / (d + s.hw), d, top: s.y1 }; continue; }
+      const lx = dx * s.c - dz * s.s, lz = dx * s.s + dz * s.c, ox = Math.abs(lx) - s.hw, oz = Math.abs(lz) - s.hd; let ex = 0, ez = 0, d: number;
+      if (ox > oz) { if (oz > 0 || s.hd < 0.9) continue; d = ox; ex = Math.sign(lx); } else { if (ox > 0 || s.hw < 0.9) continue; d = oz; ez = Math.sign(lz); } if (d > reach || d < -0.2 || (best && d >= best.d)) continue;
+      best = { nx: ex * s.c + ez * s.s, nz: -ex * s.s + ez * s.c, d, top: s.y1 };
+    }
+    return best;
+  }
+  /** Outward normal of the surface a ray has just met at this point. */
+  face(x: number, y: number, z: number): [number, number, number] {
+    let b: [number, number, number] | null = null, e = 0.14;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const s of this.at(x + i * 0.2, z + j * 0.2) ?? []) {
+      const dx = x - s.x, dz = z - s.z, up = Math.abs(y - s.y1), dn = Math.abs(y - s.y0), lx = s.round ? 0 : dx * s.c - dz * s.s, lz = s.round ? 0 : dx * s.s + dz * s.c; if (y > s.y1 + 0.14 || y < s.y0 - 0.14) continue;
+      const side = s.round ? Math.abs(Math.hypot(dx, dz) - s.hw * 0.95) : Math.min(Math.abs(Math.abs(lx) - s.hw), Math.abs(Math.abs(lz) - s.hd)), inside = s.round ? Math.hypot(dx, dz) < s.hw + 0.14 : Math.abs(lx) < s.hw + 0.14 && Math.abs(lz) < s.hd + 0.14; if (!inside) continue;
+      if (up < e && up <= side) { e = up; b = [0, 1, 0]; } else if (dn < e && dn <= side) { e = dn; b = [0, -1, 0]; } else if (side < e) { e = side; if (s.round) { const l = Math.hypot(dx, dz) || 1; b = [dx / l, 0, dz / l]; } else if (Math.abs(Math.abs(lx) - s.hw) < Math.abs(Math.abs(lz) - s.hd)) { const q = Math.sign(lx); b = [q * s.c, 0, -q * s.s]; } else { const q = Math.sign(lz); b = [q * s.s, 0, q * s.c]; } }
+    }
+    if (b) return b; const g = this.ground.gradient(x, z), l = Math.hypot(g[0], 1, g[1]); return [-g[0] / l, 1 / l, -g[1] / l];
   }
   blocked(x: number, z: number, r: number, feet: number, tall: number) { const p = { x, z }; return this.push(p, r, feet, tall); }
 
@@ -86,7 +115,7 @@ export class Solids {
 export class Nav {
   private readonly S = 1536;
   private readonly cost = new Uint8Array(1536 * 1536);
-  constructor(private readonly solids: Solids, private readonly deck: (x: number, z: number) => boolean) {}
+  constructor(private readonly solids: Solids, private readonly deck: (x: number, z: number) => number | null) {}
   /** Forget cells after a wall or building changes. */
   refresh(x: number, z: number, r: number) { for (let j = this.c(z - r); j <= this.c(z + r); j++) for (let i = this.c(x - r); i <= this.c(x + r); i++) this.cost[j * this.S + i] = 0; }
   private c(v: number) { return Math.max(1, Math.min(this.S - 2, Math.floor((v + 1536) / 2))); }
@@ -94,7 +123,8 @@ export class Nav {
     const k = j * this.S + i; let v = this.cost[k];
     if (!v) {
       const x = i * 2 - 1535, z = j * 2 - 1535, g = this.solids.ground, up = g.up(x, z), y = g.y(x, z);
-      if (this.deck(x, z)) v = 10;
+      const d = this.deck(x, z);
+      if (d !== null) v = d > 50 && this.solids.blocked(x, z, 0.5, d, 1.7) ? 255 : 10;
       else if (y < -0.7 || up < 0.7 || this.solids.blocked(x, z, 0.45, y, 1.7)) v = 255;
       else v = 10 + Math.round((1 - up) * 90) + (y < 0.1 ? 14 : 0) - (g.road(x, z) > 0.4 ? 2 : 0) + (this.solids.blocked(x, z, 1.3, y, 1.7) ? 8 : 0);
       this.cost[k] = v;

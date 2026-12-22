@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { depthMaterial, material, U } from './glsl.js';
+import { face, LOOKS } from './faces.js';
 import type { View } from './view.js';
 
 interface MeshMeta { n: number; i: number; l: number; o: [number, number, number]; s: number }
@@ -93,6 +94,7 @@ void main(){
   vec2 e=aN*2.-1.;vec3 n=vec3(e,1.-abs(e.x)-abs(e.y));if(n.z<0.)n.xy=(1.-abs(n.yx))*vec2(n.x<0.?-1.:1.,n.y<0.?-1.:1.);n=normalize(n);
   vec4 a=vec4(0.),b=vec4(0.),c=vec4(0.);
   for(int i=0;i<3;i++){float w=aW[i];if(w<=0.)continue;int k=int(aB[i]+.5)*3;a+=w*texelFetch(uBones,ivec2(k,r),0);b+=w*texelFetch(uBones,ivec2(k+1,r),0);c+=w*texelFetch(uBones,ivec2(k+2,r),0);}
+  if(aB.w>99.){vec4 f=texelFetch(uBones,ivec2(${STRIDE * 3 + 2},r),0);if(aB.w<100.5){p.y-=f.x*aW.w*.0105;p.z-=f.x*aW.w*.0035;}else p.y-=f.y*aW.w*.0092;}
   float ws=1./max(.001,aW.x+aW.y+aW.z);a*=ws;b*=ws;c*=ws;
   vec4 q=vec4(p,1.);vP=vec3(dot(a,q),dot(b,q),dot(c,q));vN=vec3(dot(a.xyz,n),dot(b.xyz,n),dot(c.xyz,n));
   vCol=aCol;vM=aMat.x;vAO=aMat.y/255.;vR=p;vRN=n;
@@ -122,7 +124,7 @@ void main(){
   float bl=vFx.y>0.?smoothstep(1.-vFx.y*.55,1.05-vFx.y*.4,texture(uNoise,vR.xy*1.7+vR.z*1.3+vTint.a).r+.12):0.;c=mix(c,vec3(.13,.006,.004),bl*.88);rough=mix(rough,.25,bl*.6);
   vec3 V=normalize(cameraPosition-vP);float sh=shadowAt(vP,n);
   vec3 o=light(c,n,vP,rough,metal,ao,m==0||m==3?.35:0.,sh);
-  float rim=pow(1.-max(dot(n,V),0.),3.5);o+=c*(uAmbient*1.3+uSunCol*.32*sh*sat(dot(-V,uSunDir)+.35))*rim*ao;
+  float rim=pow(1.-sat(dot(n,V)),3.5);o+=c*(uAmbient*1.3+uSunCol*.32*sh*sat(dot(-V,uSunDir)+.35))*rim*ao;
   if(m==8)o=vCol.rgb*vCol.rgb*(3.4+vFx.w*7.+.7*sin(uTime*3.));
   o=mix(o,vec3(2.4,1.8,1.3),vFx.x*.26+vFx.x*rim*.8);
   if(vFx.w<0.){float q=texture(uNoise,vR.xy*1.1+vR.z).r+(1.-vR.y*.2)*.0,e=-vFx.w*.8+.12;if(q<e)discard;o=mix(vec3(5.,1.5,.3),o,smoothstep(e,e+.05,q));}
@@ -135,34 +137,56 @@ export class CastRenderer {
   private readonly tex: T.DataTexture;
   private readonly free: number[] = [];
   private readonly draw: Record<string, { mesh: T.Mesh; rows: T.InstancedBufferAttribute; n: number }> = {};
-  private used = 0;
+  private used = 0; private readonly ub: { value: T.Texture };
 
-  constructor(view: View, readonly data: CastData) {
+  constructor(private readonly view: View, readonly data: CastData) {
     this.tex = new T.DataTexture(this.bones, WIDTH, ROWS, T.RGBAFormat, T.FloatType);
     this.tex.minFilter = this.tex.magFilter = T.NearestFilter;
     for (let i = ROWS - 1; i >= 0; i--) this.free.push(i);
-    const ub = { value: this.tex };
-    for (const [name, p] of Object.entries(data.parts)) for (const lod of ['full', 'low'] as const) {
+    this.ub = { value: this.tex }; for (const [name, p] of Object.entries(data.parts)) this.add(name, p);
+  }
+  private add(name: string, p: Part) {
+    for (const lod of ['full', 'low'] as const) {
       const g = p[lod], rows = new T.InstancedBufferAttribute(new Float32Array(96), 1);
       rows.setUsage(T.DynamicDrawUsage);
       g.setAttribute('aRow', rows);
-      const uni = { uBones: ub, uO: { value: new T.Vector3().fromArray(g.userData.o) }, uS: { value: g.userData.s }, uDetail: U.uDetail };
+      const uni = { uBones: this.ub, uO: { value: new T.Vector3().fromArray(g.userData.o) }, uS: { value: g.userData.s }, uDetail: U.uDetail };
       const mesh = new T.Mesh(g, material({ vert: VERT, frag: FRAG, uniforms: uni, side: name === 'cape' || name === 'wizardHat' ? T.DoubleSide : T.FrontSide }));
       mesh.frustumCulled = false; mesh.renderOrder = 2; mesh.visible = false;
-      view.cast(mesh, depthMaterial({ vert: VERT, uniforms: uni }));
-      view.scene.add(mesh);
+      this.view.both(() => { this.view.cast(mesh, depthMaterial({ vert: VERT, uniforms: uni })); this.view.scene.add(mesh); });
       this.draw[name + lod] = { mesh, rows, n: 0 };
     }
+  }
+  /** A lighter build cut from the same mesh, for people who do not fight: `soldier~`. */
+  private lean(name: string) {
+    const D = this.data, src = D.parts[name.slice(0, -1)], g0 = src.full, P = g0.getAttribute('position').array as Uint16Array, B = g0.getAttribute('aB').array as Uint8Array, W = g0.getAttribute('aW').array as Uint8Array, o = g0.userData.o as number[], s = (g0.userData.s as number) / 65535, R = D.restP, out = new Uint16Array(P.length);
+    const girth: Array<[RegExp, number, number]> = [[/^hips/, 0.88, 0.84], [/^spine/, 0.77, 0.8], [/^chest/, 0.84, 0.8], [/^(upper|lower)arm/, 0.74, 0], [/^hand/, 0.86, 0], [/^(upper|lower)leg/, 0.84, 0]];
+    const bones = D.bones.map((b, i) => { const g = girth.find((q) => q[0].test(b)), k = D.parent.indexOf(i), d = k < 0 ? [0, 1, 0] : [0, 1, 2].map((c) => R[k * 3 + c] - R[i * 3 + c]), l = Math.hypot(...d) || 1; return { x: g?.[1] ?? 1, z: g?.[2] ?? 1, d: d.map((v) => v / l) }; });
+    for (let i = 0; i < P.length; i += 4) {
+      const p = [0, 1, 2].map((c) => o[c] + P[i + c] * s), a = [0, 0, 0]; let sum = 0;
+      for (let k = 0; k < 4; k++) {
+        const w = W[i + k]; if (!w) continue; const b = B[i + k], q = bones[b]; sum += w; if (!q) { for (let c = 0; c < 3; c++) a[c] += w * p[c]; continue; }
+        if (q.z) { a[0] += w * p[0] * q.x; a[1] += w * p[1]; a[2] += w * (R[b * 3 + 2] + (p[2] - R[b * 3 + 2]) * q.z); continue; }
+        const r = [0, 1, 2].map((c) => p[c] - R[b * 3 + c]), t = r[0] * q.d[0] + r[1] * q.d[1] + r[2] * q.d[2]; for (let c = 0; c < 3; c++) a[c] += w * (R[b * 3 + c] + q.d[c] * t + (r[c] - q.d[c] * t) * q.x);
+      }
+      for (let c = 0; c < 3; c++) out[i + c] = Math.max(0, Math.min(65535, Math.round(((sum ? a[c] / sum : p[c]) - o[c]) / s)));
+    }
+    const pos = new T.BufferAttribute(out, 4, true), copy = (g1: T.InstancedBufferGeometry) => { const g = new T.InstancedBufferGeometry(); g.setAttribute('position', pos); for (const n of ['aN', 'aCol', 'aMat', 'aB', 'aW']) g.setAttribute(n, g1.getAttribute(n)); g.setIndex(g1.index); g.instanceCount = 0; g.userData = g1.userData; return g; };
+    this.add(name, (D.parts[name] = { full: copy(src.full), low: copy(src.low) }));
   }
   /** One row of the bone texture per living figure. */
   alloc() { const r = this.free.pop(); if (r === undefined) return -1; this.used = Math.max(this.used, r + 1); return r; }
   release(r: number) { if (r >= 0) this.free.push(r); }
+  /** Heads are sculpted the first time someone wears them. */
+  head(who: string) { const k = `@${who}`; if (this.draw[k + 'full']) return false; const p = (this.data.parts[k] = face(LOOKS[who])); this.add(k, p); return true; }
+  /** One more head ready; false when there are none left. */
+  idle() { return Object.keys(LOOKS).some((k) => this.head(k)); }
   begin() { for (const d of Object.values(this.draw)) d.n = 0; }
   push(part: string, row: number, low: boolean) {
-    const d = this.draw[part + (low ? 'low' : 'full')];
+    if (part.startsWith('@')) this.head(part.slice(1)); else if (part.endsWith('~') && !this.draw[part + 'full']) this.lean(part); const d = this.draw[part + (low ? 'low' : 'full')];
     if (d.n < 96) d.rows.array[d.n++] = row;
   }
-  set(row: number, slot: 0 | 1, x: number, y: number, z: number, w: number) {
+  set(row: number, slot: 0 | 1 | 2, x: number, y: number, z: number, w: number) {
     const o = (row * WIDTH + STRIDE * 3 + slot) * 4;
     this.bones[o] = x; this.bones[o + 1] = y; this.bones[o + 2] = z; this.bones[o + 3] = w;
   }

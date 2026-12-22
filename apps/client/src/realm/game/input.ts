@@ -1,3 +1,6 @@
+/** The hand that holds the game: thumbs, or keys and mouse. */
+export const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+
 /** Keyboard, mouse and touch folded into one state read once per frame. */
 export class Input {
   private readonly keys = new Set<string>(); private readonly edge = new Set<string>(); private readonly lift = new Set<string>();
@@ -22,12 +25,16 @@ export class Input {
   release() { this.wantLock = false; if (document.pointerLockElement) document.exitPointerLock(); }
   get locked() { return !!document.pointerLockElement; }
   down(c: string) { return this.enabled && this.keys.has(c); }
-  hit(c: string) { return this.enabled && this.edge.has(c); }
+  private readonly eaten = new Set<string>();
+  hit(c: string) { return this.enabled && this.edge.has(c) && !this.eaten.has(c); }
   up(c: string) { return this.enabled && this.lift.has(c); }
+  /** Keeps a key for the interface: play will not see it this frame. */
+  eat(c: string) { this.eaten.add(c); }
   raw(c: string) { return this.edge.has(c); }
+  has(c: string) { return this.keys.has(c); }
   press(c: string) { this.keys.add(c); this.edge.add(c); } drop(c: string) { this.keys.delete(c); this.lift.add(c); }
   axis(): [number, number] { if (!this.enabled) return [0, 0]; const x = +(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - +(this.keys.has('KeyA') || this.keys.has('ArrowLeft')) + this.stick[0], y = +(this.keys.has('KeyW') || this.keys.has('ArrowUp')) - +(this.keys.has('KeyS') || this.keys.has('ArrowDown')) + this.stick[1], l = Math.hypot(x, y); return l > 1 ? [x / l, y / l] : [x, y]; }
-  flush() { this.edge.clear(); this.lift.clear(); this.dx = this.dy = this.wheel = 0; }
+  flush() { this.eaten.clear(); this.edge.clear(); this.lift.clear(); this.dx = this.dy = this.wheel = 0; }
   clear() { this.keys.clear(); this.edge.clear(); this.stick = [0, 0]; }
   dispose() { this.release(); this.off.forEach((f) => f()); }
 }

@@ -1,46 +1,104 @@
 # El juego
 
-## Objetivo
+## El curso de la partida
 
-Derrotar a Aldric, Rey de Ceniza, en su castillo. El camino habitual es:
+La historia avanza por actos. El paso activo aparece arriba a la izquierda y en la brújula, y el diario (`J`) guarda lo ocurrido. La isla está abierta desde el principio: lo que se conquiste antes de tiempo cuenta cuando la historia llegue allí.
 
-1. Liberar Aliso, la primera aldea.
-2. Levantar un edificio y reunir una partida de cuatro soldados.
-3. Tomar el aserradero (madera) y la mina (hierro).
-4. Cruzar el puente y liberar Puerto Ámbar.
-5. Abrir el Paso del Cuervo.
-6. Romper la puerta del castillo con las tropas y vencer al rey.
-7. Despertar al Coloso, en el círculo de piedras.
+| Acto | Qué ocurre | Qué se gana |
+|---|---|---|
+| **Prólogo. La marea** | Naufragio, primeros tiros en la playa y liberación de Aliso | Colmillo |
+| **Acto I. Las voces** | Oria abre la fragua, primeras defensas, primer asalto, santuario y primera grieta | La Garra, Enjambre, las Alas y Aliento |
+| **Acto II. Hierro y sal** | Aserradero, mina, Puerto Ámbar y Coloso | Trueno y Rugido |
+| **Acto III. El juramento** | Tres columnas contra Aliso y el Paso del Cuervo | Ojo de Cuervo |
+| **Acto IV. Corona de Ceniza** | Asedio, puerta y rey | El castillo |
+| **Epílogo. La Brasa** | La grieta bajo el trono y la última decisión | Uno de los dos finales |
 
-El objetivo activo aparece arriba a la izquierda y en la brújula. El orden es una guía: la isla está abierta desde el principio.
+Cuatro decisiones cambian la isla: qué hacer con Ysolde, con los barcos de Corvo, con el desafío de Hroald y con la Brasa. Doce ecos escondidos en sitios altos cuentan lo que pasó antes. El mundo, su gente y las consecuencias de cada decisión están en [El mundo de Vorna](MUNDO.md).
+
+Al terminar, la isla sigue abierta.
 
 ## Controles
 
 | Tecla | Acción |
 |---|---|
 | `W A S D` | Moverse |
-| `Mayús` | Correr |
-| Clic izquierdo | Golpear; mantener para cargar el golpe |
-| Clic derecho | Bloquear (Guardián), lanzar el hacha (Berserker) o apuntar (Arcanista) |
-| `Q` | Esquivar |
-| `Espacio` | Saltar y trepar |
+| `Mayús` | Correr; en ángulo contra un muro, correr por él |
+| `Espacio` | Saltar, saltar otra vez en el aire y trepar; mantener para planear con las Alas |
+| `Q` | Esquivar; en el aire, impulso |
 | `C` | Agacharse; corriendo, deslizarse |
+| `E` | Usar, hablar o lanzar la Garra |
+| Clic izquierdo | Golpear o disparar; con el acero, mantener para cargar el golpe |
+| Clic derecho | Bloquear (Guardián), lanzar el hacha (Berserker) o apuntar |
+| `5` a `0` | Elegir un foco |
+| `4` o la rueda | Pasar del acero a los focos |
+| `R` | Recargar; pulsar otra vez a tiempo para una carga perfecta |
 | `1 2 3` | Habilidades |
-| `R` | Avatar, con la furia llena |
+| `X` | Avatar, con la furia llena |
 | `F` | Beber una poción |
-| `E` | Interactuar |
+| `Z` | Construir defensas |
 | `H` | Llamar al caballo, montar y desmontar |
 | `G` / `T` | Tropas: cargar donde se mira / volver con el héroe |
 | `Tab` | Vista de mando |
 | `B` | Gobernar un lugar propio |
-| `I` / `M` | Equipo y talentos / mapa y viajes |
+| `I` / `K` / `J` | Equipo y talentos / focos / diario |
+| `M` | Mapa y viajes |
 | `V` | Primera o tercera persona |
 | `F3` | Imágenes por segundo |
 | `Esc` o `P` | Pausa y ajustes |
 
+**Al construir:** `1` a `8` elige la pieza, la rueda la gira, el clic izquierdo la coloca y el derecho la desmonta.
+
+**En las conversaciones:** `Espacio` avanza y `1`–`3` elige una respuesta.
+
 **Vista de mando:** arrastrar selecciona tropas, el clic derecho ordena avanzar o atacar, `Ctrl` + `1`–`3` guarda un grupo y `1`–`3` lo recupera. `Mayús` acelera la cámara.
 
-**Pantalla táctil:** palanca a la izquierda, mirar arrastrando a la derecha y botones para el resto. Se juega en horizontal.
+**Pantalla táctil:** palanca a la izquierda (empujada al borde, corre) y mirar arrastrando a la derecha, también desde el botón de disparo. La mira se queda fija al tocarla. La Garra, la recarga, el caballo, las tropas y la construcción muestran su botón cuando se pueden usar. En construcción se tocan las piezas de la barra. La pausa explica cada icono. Se juega en horizontal.
+
+## Movilidad
+
+| Movimiento | Cómo funciona |
+|---|---|
+| Deslizarse | Conserva la carrera y gana velocidad cuesta abajo. Saltar desde el suelo mantiene el impulso |
+| Doble salto | Un salto más en el aire; se recupera al tocar suelo o muro |
+| Correr por el muro | Corriendo en ángulo contra una pared. `Espacio` sale despedido hacia el otro lado |
+| Garra | Se engancha a edificios, árboles y rocas, y tira del héroe. Si engancha a un enemigo ligero, lo trae |
+| Alas | Mantener `Espacio` en el aire. Bajar la vista da velocidad y levantarla la gasta |
+| Impulso | `Q` en el aire, en la dirección de la marcha |
+
+La Garra la entrega Oria y las Alas, Berta. En el Umbral se dispone de ambas desde el principio.
+
+## Focos
+
+Los focos disparan magia. Se templan en la fragua de un lugar propio con las esquirlas que dejan los enemigos de ceniza, hasta el nivel 5. Cada nivel suma un 15 % de daño, y los niveles 3 y 5 añaden una mejora.
+
+| Foco | Disparo | Runas | Nivel 3 | Nivel 5 | Dónde |
+|---|---|---|---|---|---|
+| **Colmillo** | Tiro a tiro, preciso | 8 | Cada tiro a la cabeza devuelve una runa | El sexto acierto seguido estalla | Maren, en la playa |
+| **Enjambre** | Automático | 34 | Diez runas más | Las runas que dan en un muro saltan al enemigo más cercano | Oria, en Aliso |
+| **Trueno** | Nueve postas a corta distancia | 6 | Derriba a menos de cuatro metros | Cada baja recarga dos | La mina |
+| **Rugido** | Brasa que rebota y estalla | 5 | Suelta otras tres brasas | Deja el suelo ardiendo | El Coloso |
+| **Ojo de Cuervo** | Mira de largo alcance, atraviesa cuerpos | 4 | El tiempo se frena al apuntar | Una baja a la cabeza devuelve la runa | Paso del Cuervo |
+| **Aliento** | Rayo continuo que salta entre enemigos | 60 | Salta a dos enemigos más | Cura una parte del daño | La grieta del santuario |
+
+Las habilidades del héroe se usan también con un foco en la mano.
+
+## El Umbral
+
+Arena de ruinas flotantes que se juega por oleadas, en primera persona. Forma parte de la historia y se puede jugar aparte desde el menú de inicio, sin fin y con marca personal.
+
+- **Dones.** Tras cada oleada se elige uno de tres entre catorce, repartidos entre las cuatro Bestias. Se acumulan y duran lo que dure la partida.
+- **Racha.** Cada cuatro bajas seguidas suben el multiplicador de puntos, hasta ×5.
+- **Jefes.** Uno cada cinco oleadas: el Sabueso del Umbral, el Eco del Rey y la que volvió.
+- **Focos.** Al jugarlo aparte se empieza con Colmillo y se consiguen los demás en las oleadas 1, 3, 5, 7 y 9.
+
+| Criatura | Aparece | Cómo pelea |
+|---|---|---|
+| Cáscara | Oleada 1 | Corre y golpea, en grupo |
+| Sabueso | Oleada 2 | Rápido y frágil |
+| Portabrasas | Oleada 2 | Estalla al llegar o al caer |
+| Cantor de brasas | Oleada 3 | Lanza brasas a distancia |
+| Ojeador | Oleada 4 | Dispara desde lejos; un hilo de luz avisa |
+| Celador | Oleada 5 | Escudo que hay que romper antes de herirlo |
 
 ## Héroes
 
@@ -101,8 +159,25 @@ Un lugar cambia de manos cuando cae toda su guarnición. Se puede viajar entre l
 | Mercado | 60 | 50 | — | +14 de oro por minuto |
 | Casa de curas | 90 | 80 | 10 | Rellena las pociones y cura a quien se acerque |
 | Torre | 90 | 40 | 70 | Dispara a los enemigos cercanos |
-| Fragua | 100 | 50 | 90 | +10 % de daño para el héroe y sus tropas, acumulable |
+| Fragua | 100 | 50 | 90 | Templa los focos; +10 % de daño para el héroe y sus tropas, acumulable |
 | Cuartel | 120 | 110 | 40 | +8 plazas; los reclutas llegan con más nivel |
+
+### Defensas
+
+Con `Z`, dentro de un lugar propio, se colocan piezas a mano. Caben 28 por lugar, encajan entre sí y al desmontarlas se recupera la mitad.
+
+| Pieza | Oro | Madera | Hierro | Efecto |
+|---|---|---|---|---|
+| Empalizada | — | 14 | — | Cierra el paso |
+| Portón | — | 24 | 6 | Se abre a los propios y se cierra ante el enemigo |
+| Barricada | — | 8 | — | Se dispara por encima y se salta |
+| Estacas | — | 8 | 6 | Frenan y hieren |
+| Brasero | 12 | 8 | — | Quema a los enemigos cercanos y cura en la calma |
+| Ballesta | 30 | 24 | 18 | Dispara sola |
+| Tarima | — | 22 | — | Suelo en alto para disparar |
+| Rampa | — | 14 | — | Sube a una tarima |
+
+Los asaltantes atacan las piezas que les cortan el camino.
 
 ### Tropas
 
@@ -124,4 +199,4 @@ Saqueadores, escuderos, lanceros, arqueros, moles, chamanes, caballeros, lobos y
 
 Un día completo dura unos 20 minutos: 12 de luz y 7 de noche. Caer en combate cuesta un 10 % del oro y devuelve al héroe al lugar propio más cercano.
 
-La partida se guarda sola cada 12 segundos en el navegador. Hay una partida por navegador.
+La partida se guarda sola cada 12 segundos en el navegador, con la historia, los focos y las defensas. Hay una partida por navegador. Las partidas anteriores a la historia se abren en el acto que les corresponde por lo conquistado.

@@ -9,7 +9,7 @@
 addEventListener('error',function(e){if(!e.target||e.target.tagName!=='SCRIPT')return;var n=9;try{n=+(sessionStorage.fmrTry||0);sessionStorage.fmrTry=n+1}catch(x){}
 if(n<4)setTimeout(function(){location.reload()},1500+n*1500);else{var f=document.getElementById('fail');f.textContent='No se ha podido cargar el juego. Comprueba tu conexión y recarga la página.';f.hidden=false}},true);
 </script>
-<meta name="description" content="Rol de acción y conquista en una isla de tres kilómetros. Lucha en tercera o primera persona, libera aldeas, levanta tu ejército y toma la Corona de Ceniza. Gratis en el navegador." />
+<meta name="description" content="Rol de acción y conquista en una isla de tres kilómetros. Dispara magia, corre por los muros, levanta defensas, reúne un ejército y descubre qué guarda el Rey de Ceniza. Gratis en el navegador." />
 <meta name="theme-color" content="#14100d" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -48,8 +48,8 @@ button{font:700 19px/1.15 'Alegreya Sans','Segoe UI',sans-serif;color:#f3ecdd;ba
 <main id="menu">
   <div id="home">
     <h1>Feral Myth<small>Realms</small></h1>
-    <p class="lead">Desembarca con una espada y un caballo. Libera la isla aldea a aldea, reúne un ejército y toma la Corona de Ceniza.</p>
-    <div class="acts"><button id="cont" class="go" hidden>Continuar<span></span></button><button id="new" class="go">Nueva partida</button></div>
+    <p class="lead">Un naufragio, cuatro Bestias calladas y un rey que lleva doce años sentado sobre una puerta. Libera Vorna aldea a aldea y baja a ver qué hay debajo.</p>
+    <div class="acts"><button id="cont" class="go" hidden>Continuar<span></span></button><button id="new" class="go">Nueva partida</button><button id="dark">El Umbral<span>Oleadas sin fin, solo con tus focos</span></button></div>
   </div>
   <div id="pick">
     <h2>Elige a tu héroe</h2>

@@ -20,6 +20,7 @@ export class Figure {
   parts: string[];
   tint: Tint = [1, 1, 1];
   flash = 0; blood = 0; wet = 0; glow = 0;
+  /** Mouth open and lids closed, 0 to 1. */ jaw = 0; blink = 0; private winkT = 1 + Math.random() * 4;
   pitch = 0; twist = 0; headYaw = 0; headPitch = 0; crouch = 0;
   /** Sit astride: overrides the legs. */
   riding = 0;
@@ -119,7 +120,7 @@ export class Figure {
     }
     if (this.cape) this.simCape(Math.min(dt, 0.05), time);
     this.r.set(this.row, 0, this.tint[0], this.tint[1], this.tint[2], this.row * 0.37);
-    this.r.set(this.row, 1, this.flash, this.blood, this.wet, this.glow);
+    this.r.set(this.row, 1, this.flash, this.blood, this.wet, this.glow); if ((this.winkT -= dt) < 0) { this.winkT = 1.4 + Math.random() * 4.5; this.blink = 1.9; } this.blink = Math.max(0, this.blink - dt * 9); this.r.set(this.row, 2, this.jaw, Math.min(1, this.blink), 0, 0);
   }
 
   /** Point in the space of a bone, in metres from its joint, to world. */

@@ -15,7 +15,7 @@
     "build": "npm run build --workspace=packages/shared && npm run build:client && npm run build:server",
     "build:client": "npm run build --workspace=apps/client",
     "build:server": "npm run build --workspace=apps/server",
-    "test": "npm run test --workspace=packages/shared --workspace=apps/server -- --passWithNoTests",
+    "test": "npm run test --workspace=packages/shared --workspace=apps/server --workspace=apps/client -- --passWithNoTests",
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\"",
     "smoke": "node apps/client/tools/smoke.mjs",

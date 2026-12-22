@@ -160,6 +160,11 @@ export class View {
     this.casters.add(mesh);
   }
   uncast(mesh: T.Mesh) { this.casters.delete(mesh); }
+  /** Whatever `f` adds to the scene is also drawn in the Umbral. */
+  both<R>(f: () => R): R { const n = this.scene.children.length, r = f(); for (const o of this.scene.children.slice(n)) o.layers.enable(2); return r; }
+  /** Switches between the island and the Umbral: the camera only sees one of them. */
+  set beyond(on: boolean) { this.camera.layers.set(on ? 2 : 0); this.shadowsDirty = true; }
+  get beyond() { return this.camera.layers.mask === 4; }
 
   private fs(mat: T.ShaderMaterial, to: T.WebGLRenderTarget | null) {
     this.fsQuad.material = mat;

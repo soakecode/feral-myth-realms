@@ -37,11 +37,14 @@ await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable
 await cdp('Page.navigate', { url }); await sleep(300);
 check('primera visita', await live(), `lista a los ${await js('performance.now()|0')} ms, ${(bytes / 1024) | 0} KB`); await sleep(1500); await shot('1-menu');
 await js('document.querySelector("#new").click()'); await sleep(700); await js('document.querySelector("#sail").click()'); await sleep(4000); await shot('2-partida');
+await js('document.querySelector(".k-card")?.click()'); await sleep(700);
 await js('g=__fmr().game;g.input.press("KeyW")'); const from = await js('g.hero.z'); await sleep(2000); await js('g.input.drop("KeyW")'); const walked = Math.abs((await js('g.hero.z')) - from);
 check('el héroe camina', walked > 2, `${walked.toFixed(1)} m`);
 await js('g.store()'); await sleep(2500); check('queda instalado para jugar sin conexión', await js('navigator.serviceWorker.getRegistration().then(r=>!!(r&&r.active))'));
 bytes = 0; await cdp('Page.reload'); await sleep(300); check('segunda visita', await live(), `lista a los ${await js('performance.now()|0')} ms, ${(bytes / 1024) | 0} KB`);
 check('ofrece continuar la partida', await js('!document.querySelector("#cont").hidden')); await js('document.querySelector("#cont").click()'); await sleep(2500); await shot('3-continuar');
+await cdp('Page.reload'); await sleep(300); await live(); await js('document.querySelector("#dark").click()'); await sleep(500); await js('document.querySelector("#sail").click()'); await sleep(7000); await shot('4-umbral');
+check('el Umbral se abre desde el menú', await js('__fmr().game.rift.on && __fmr().game.rift.wave === 1'));
 check('sin errores en la página', !errors.size, [...errors].join('\n').slice(0, 1500));
 
 await cdp('Browser.close').catch(() => undefined); await sleep(700); browser.kill(); server?.httpServer.close();

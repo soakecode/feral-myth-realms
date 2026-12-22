@@ -1,0 +1,25 @@
+/* thumb controls, sized for a phone held sideways */
+#hud .touch{position:absolute;inset:0;touch-action:none}
+#hud .touch>button,#hud .touch .pad{position:absolute;pointer-events:auto;border:0;border-radius:50%;padding:0;background:rgba(18,14,11,.5);box-shadow:inset 0 0 0 1.5px rgba(233,194,122,.42);color:var(--ink);touch-action:none;overflow:hidden}
+#hud .touch>button{display:grid;place-items:center}#hud .touch>button[hidden]{display:none}
+#hud .touch>button::before{content:'';position:absolute;inset:-6px}
+#hud .touch svg{position:relative;width:52%;height:52%;fill:none;stroke:var(--ink);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#hud .touch>button.on{background:rgba(233,194,122,.34);box-shadow:inset 0 0 0 2px var(--gold)}
+#hud .touch s{position:absolute;inset:0;background:rgba(6,5,5,.72);transform-origin:bottom;transform:scaleY(0)}
+#hud .touch em{position:absolute;left:0;right:0;bottom:3px;text-align:center;font:800 12.5px/1 'Alegreya Sans','Segoe UI',sans-serif;font-variant-numeric:tabular-nums}
+#hud .touch .pad{left:max(20px,env(safe-area-inset-left));bottom:20px;width:132px;height:132px}#hud .touch .pad i{position:absolute;left:41px;top:41px;width:50px;height:50px;border-radius:50%;background:rgba(233,194,122,.5)}#hud .touch .pad.run{box-shadow:inset 0 0 0 2px var(--gold)}
+#hud .touch nav{position:absolute;top:50px;left:50%;transform:translateX(-50%);display:flex;gap:7px}
+#hud .touch nav button{pointer-events:auto;width:42px;height:36px;border:0;border-radius:8px;padding:0;display:grid;place-items:center;background:rgba(18,14,11,.5);box-shadow:inset 0 0 0 1px rgba(233,194,122,.36)}#hud .touch nav svg{width:21px;height:21px}
+#hud.tc .h-me{left:50%;bottom:10px;transform:translateX(-50%);width:220px}#hud.tc .h-sk{display:none}
+#hud.tc .h-map{width:96px;height:96px;top:10px}#hud.tc .h-res{top:112px;gap:9px;font-size:13px}#hud.tc .h-feed{top:132px;font-size:13px}
+#hud.tc .h-goal{max-width:min(250px,30vw)}#hud.tc .h-goal h3{font-size:15px}#hud.tc .h-goal p{font-size:13px}#hud.tc .h-fps{top:96px}
+#hud.tc .h-toast{bottom:166px;font-size:14px}#hud.tc .h-loot{bottom:auto;top:138px;font-size:13px}#hud.tc .h-boss{top:94px;width:min(300px,38vw)}#hud.tc .h-boss h3{font-size:15px;margin-bottom:3px}
+#hud.tc .h-ask{pointer-events:auto;top:53%}#hud.tc .h-ask kbd{display:none}#hud.tc .h-ask div{background:rgba(18,14,11,.76);padding:11px 18px;border-radius:8px;box-shadow:inset 0 0 0 1.5px var(--line)}
+#hud.tc .h-ban{top:27%}#hud.tc .h-ban h1{font-size:30px}#hud.tc .h-ban p{font-size:16px}
+#hud.tc .t-key,#hud.tc .g-key{display:none}
+#hud.gifting .touch,#hud.deep .touch nav [aria-label=Mapa]{display:none}
+#hud .tk{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;box-shadow:inset 0 0 0 1px var(--line)}#hud .tk svg{width:20px;height:20px;fill:none;stroke:var(--ink);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#hud.works-on.tc .h-me,#hud.works-on.tc .h-ask{display:none}#hud.tc .works{bottom:8px}#hud.tc .works-keys,#hud.tc .works-info p{display:none}#hud.tc .works-cell{pointer-events:auto;width:46px;height:70px;padding-top:6px}#hud.tc .works-cell u{display:none}#hud.tc .works-cell svg{width:24px;height:24px}
+.turn{display:none}@media(orientation:portrait){#hud.tc .turn{position:fixed;inset:0;z-index:9;display:grid;place-items:center;background:rgba(12,9,7,.94);pointer-events:auto;font:600 24px/1.3 Cinzel,Georgia,serif;text-align:center}}
+/* panels on a short screen: the page scrolls as one piece and the way out stays in sight */
+@media(max-height:520px){.pane{padding:8px}.pane>section{max-height:calc(100vh - 16px);padding:14px 18px}#hud .pane .btns:last-child{position:sticky;bottom:-14px;margin:12px -18px -14px;padding:9px 18px 11px;background:#120f0c;z-index:2}#hud .a-grid{height:calc(100vh - 148px)}#hud .j-view{height:calc(100vh - 200px)}}

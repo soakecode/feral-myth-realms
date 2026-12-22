@@ -59,6 +59,26 @@ El modo automático elige Ligera en pantallas táctiles, Alta en tarjetas dedica
 
 **Distancia.** Los árboles tienen malla completa, malla simplificada e imagen plana. Las figuras lejanas usan una malla reducida.
 
+**Caras.** Cada cabeza se esculpe con volúmenes a partir de una ficha de rasgos (`gfx/faces.ts`) la primera vez que hace falta. La mandíbula y los párpados se mueven en el shader de los personajes.
+
+## La historia
+
+`game/tale.ts` contiene los textos y el orden de los pasos: personas, escenas, actos, diario y ecos. `game/story.ts` los pone en marcha: coloca a la gente, abre las conversaciones, mueve la cámara y comprueba cuándo termina cada paso. `war.ts` consulta a la historia en cuatro momentos: qué objetivo mostrar, si un lugar está en calma, si un capitán se rinde y qué ofrecer al pulsar `E`.
+
+El paso actual y las decisiones se guardan como una lista de marcas. Al abrir una partida, la historia avanza sola por los pasos que ya estén cumplidos.
+
+## El Umbral
+
+Es una arena aparte, a gran altura sobre el mar y lejos de la isla. Se construye la primera vez que se entra. Mientras se está dentro, la cámara dibuja solo la capa 2: la isla no se dibuja ni se actualiza.
+
+| Capa | Contenido |
+|---|---|
+| 0 | La isla |
+| 1 | Lo que proyecta sombra |
+| 2 | El Umbral y todo lo que se ve en ambos sitios: personajes, efectos y focos |
+
+`game/waves.ts` decide qué criaturas forman cada oleada y qué dones se ofrecen. `game/rift.ts` lleva la partida.
+
 ## Archivos
 
 Todo cuelga de `apps/client/src/realm/`.
@@ -74,27 +94,40 @@ Todo cuelga de `apps/client/src/realm/`.
 | `world/ground.ts` | Consulta de alturas, normales y bosque |
 | `world/sites.ts`, `gfx/build.ts` | Edificios y sus piezas |
 | `world/solids.ts` | Colisiones y navegación |
+| `world/umbral.ts` | La arena del Umbral |
 | `gfx/view.ts` | Pasadas, sombras, niveles de calidad y resolución dinámica |
 | `gfx/glsl.ts` | Luz, niebla y funciones comunes de los shaders |
 | `gfx/terrain.ts`, `grass.ts`, `flora.ts`, `sky.ts` | Terreno y agua, hierba, árboles y rocas, cielo |
 | `gfx/cast.ts`, `figure.ts`, `beast.ts` | Personajes, animación humana y animales |
+| `gfx/faces.ts` | Cabezas de los personajes |
+| `gfx/foci.ts`, `bolts.ts` | Focos en la mano, disparos y rayos |
 | `gfx/fx.ts` | Partículas, marcas, estelas y barras de vida |
 | `gfx/textures.ts` | Carga de superficies y cálculo de sus relieves |
 | `game/defs.ts` | Datos: héroes, enemigos, edificios, tropas, talentos y objetos |
 | `game/game.ts` | Reglas del combate, botín, guardado y paso del día |
 | `game/hero.ts` | Movimiento, cámara, ataques, habilidades y caballo |
 | `game/unit.ts` | Cuerpo común e inteligencia de tropas y enemigos |
-| `game/war.ts` | Lugares, economía, construcción, tropas, asaltos, asedio y objetivos |
-| `game/audio.ts` | Sonidos y música, sintetizados |
+| `game/war.ts` | Lugares, economía, edificios, tropas, asaltos y asedio |
+| `game/tale.ts`, `story.ts` | Textos de la historia y su desarrollo |
+| `game/guns.ts` | Focos: puntería, disparo, recarga y mejoras |
+| `game/agile.ts` | Deslizarse, muros, Garra, Alas y agua |
+| `game/works.ts` | Defensas colocadas a mano |
+| `game/rift.ts`, `waves.ts` | El Umbral: oleadas, dones y puntuación |
+| `game/audio.ts` | Mezcla, espacio y música |
+| `game/synth.ts`, `sounds.ts` | Receta de cada sonido; se cocinan en `synth.worker.ts`, fuera del hilo que dibuja |
 | `game/input.ts` | Teclado, ratón y pantalla táctil |
-| `ui/hud.ts`, `ui/map.ts` | Interfaz, paneles y mapa |
+| `ui/hud.ts`, `map.ts` | Interfaz, paneles y mapa |
+| `ui/talk.ts`, `panels.ts` | Conversaciones, tarjetas de acto y dones |
+| `ui/arms.ts`, `works.ts` | Mira y focos; barra de construcción |
+| `ui/touch.ts` | Controles táctiles: cada botón declara cuándo se muestra |
 
 ## Datos en el navegador
 
 | Dónde | Clave | Contenido |
 |---|---|---|
 | IndexedDB `fmr-realm`, almacén `world` | `isla-4` | La isla generada |
-| localStorage | `fmr-realm` | La partida (`Save`, versión 1) |
+| localStorage | `fmr-realm` | La partida (`Save`, versión 1). `arms`, `works` y `story` son opcionales |
+| localStorage | `fmr-umbral` | Mejor marca del Umbral |
 | localStorage | `fmr-realm-set` | Ajustes |
 | localStorage | `fmr-isla` | La isla ya se guardó una vez |
 | sessionStorage | `fmrTry` | Reintentos de carga de la portada |
