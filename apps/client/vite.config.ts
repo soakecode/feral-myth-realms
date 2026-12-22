@@ -6,13 +6,16 @@ export default defineConfig({
   plugins: [
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.png', 'icons/*.png'],
+      // boot.ts registers /sw.js once the menu is idle.
+      injectRegister: false,
+      includeAssets: ['favicon.png'],
       manifest: {
         name: 'Feral Myth: Realms',
         short_name: 'FMR',
-        description: 'Multiplayer tactical action RPG set in a mythical archipelago',
-        theme_color: '#1a1a2e',
-        background_color: '#1a1a2e',
+        description: 'Libera la isla aldea a aldea, reúne un ejército y toma la Corona de Ceniza.',
+        lang: 'es',
+        theme_color: '#14100d',
+        background_color: '#14100d',
         id: '/',
         start_url: '/',
         scope: '/',
@@ -39,15 +42,14 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-        // Don't precache the GLB character models (~3-5MB each); they load on
-        // demand and the browser HTTP cache keeps them.
-        globIgnores: ['**/assets/concept/**', '**/models/**'],
-        // The Three.js bundle pushes the main chunk past the 2 MiB default.
-        maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+        // Only the island game is kept offline. The online game (clasico.html,
+        // built by vite.clasico.config.ts) loads its files on demand.
+        globPatterns: ['index.html', 'assets/*.{js,css}', 'realm/*'],
+        navigateFallbackDenylist: [/^\/clasico/],
+        maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
         runtimeCaching: [
           {
-            urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
+            urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
             handler: 'CacheFirst',
             options: {
               cacheName: 'google-fonts-cache',
@@ -71,6 +73,7 @@ export default defineConfig({
       allow: [fileURLToPath(new URL('../../', import.meta.url))],
     },
   },
+  worker: { format: 'es' },
   build: {
     outDir: 'dist',
     target: 'es2020',

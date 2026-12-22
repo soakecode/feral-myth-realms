@@ -1,0 +1,130 @@
+import * as T from 'three';
+import type { Fire } from './build.js';
+import { material, MAX_LIGHTS, U } from './glsl.js';
+import type { View } from './view.js';
+
+const CAP = 900, FL = 72, RINGS = 40, TR = 10, SEG = 14, BARS = 96;
+/** Particle looks. */
+export const P = { smoke: 0, spark: 1, glow: 2, blood: 3, leaf: 4, star: 5 } as const;
+type RGB = [number, number, number];
+interface Part { x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; gs: number; life: number; max: number; g: number; drag: number; r: number; gr: number; b: number; a: number; k: number; floor: number }
+export interface Ring { x: number; z: number; r: number; k: number; fill: number; c: RGB; a: number; y?: number; yaw?: number }
+export interface Lamp { x: number; y: number; z: number; r: number; c: RGB }
+interface Trail { pts: Float32Array; n: number; c: RGB; a: number; owner: unknown; live: boolean }
+
+/** Sparks, flames, blood, light shafts, ground markers, blade trails and world-space health bars. */
+export class Fx {
+  private readonly parts: Part[] = [];
+  private readonly pa: T.InstancedBufferAttribute; private readonly pb: T.InstancedBufferAttribute; private readonly pc: T.InstancedBufferAttribute; private readonly pg: T.InstancedBufferGeometry;
+  private readonly fa: T.InstancedBufferAttribute; private readonly fb: T.InstancedBufferAttribute; private readonly fg: T.InstancedBufferGeometry;
+  private readonly ra: T.InstancedBufferAttribute; private readonly rb: T.InstancedBufferAttribute; private readonly rc: T.InstancedBufferAttribute; private readonly rg: T.InstancedBufferGeometry;
+  private readonly ba: T.InstancedBufferAttribute; private readonly bb: T.InstancedBufferAttribute; private readonly bg: T.InstancedBufferGeometry;
+  private readonly trails: Trail[] = []; private readonly tg: T.BufferGeometry; private readonly tp: T.BufferAttribute; private readonly tc: T.BufferAttribute;
+  /** Fixed flames of the world. */
+  fires: Fire[] = [];
+  /** Per-frame lists, cleared after drawing. */
+  readonly rings: Ring[] = []; readonly beams: Array<{ x: number; y: number; z: number; h: number; w: number; c: RGB; a: number }> = []; readonly lamps: Lamp[] = []; readonly bars: Array<{ x: number; y: number; z: number; w: number; v: number; g: number; c: RGB; a: number }> = [];
+  private near: Fire[] = []; private scan = 0; private readonly bursts: Array<Lamp & { t: number; m: number }> = [];
+
+  constructor(private readonly view: View, private readonly floor: (x: number, z: number) => number) {
+    const quad = () => { const g = new T.InstancedBufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = 0; return g; };
+    const attr = (g: T.InstancedBufferGeometry, n: string, c: number, s: number) => { const a = new T.InstancedBufferAttribute(new Float32Array(c * s), s); a.setUsage(T.DynamicDrawUsage); g.setAttribute(n, a); return a; };
+    const add = (g: T.BufferGeometry, m: T.Material, order: number) => { const o = new T.Mesh(g, m); o.frustumCulled = false; o.renderOrder = order; view.scene.add(o); return o; };
+    const pre = { transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor };
+
+    this.pg = quad(); this.pa = attr(this.pg, 'iA', CAP, 4); this.pb = attr(this.pg, 'iB', CAP, 4); this.pc = attr(this.pg, 'iC', CAP, 4);
+    add(this.pg, material({ ...pre, vert: /* glsl */ `in vec4 iA,iB,iC;out vec2 vQ;out vec4 vK;flat out float vT;out vec3 vP;flat out float vS;
+void main(){vQ=position.xy;vK=iB;vT=iC.w;vS=iA.x*3.1+iA.z;vec3 r=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]),u=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]);vec3 p=iA.xyz;
+  if(iC.w==1.){vec3 v=iC.xyz,f=normalize(p-cameraPosition);float l=length(v);vec3 d=v/max(l,.01),s=normalize(cross(d,f));p+=d*position.y*iA.w*(1.+l*1.1)+s*position.x*iA.w*.5;}
+  else{float a=vS+iC.x*.4;float c=cos(a),s=sin(a);vec2 q=vec2(c*position.x-s*position.y,s*position.x+c*position.y);p+=(r*q.x+u*q.y)*iA.w;}
+  vP=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+      frag: /* glsl */ `in vec2 vQ;in vec4 vK;flat in float vT;in vec3 vP;flat in float vS;void main(){float d=length(vQ);if(d>1.)discard;vec3 c=vK.rgb;float a=vK.a;if(vT!=1.)a*=smoothstep(.5,3.4,distance(vP,cameraPosition));
+  if(vT==0.){float n=texture(uNoise,vQ*.13+vS*.17).r;float e=smoothstep(1.,.15,d+(n-.5)*1.1);a*=e*.62;vec3 l=c*(uAmbient*1.2+uSunCol*.42*shadowAt(vP,vec3(0.,1.,0.))+torches(vP,vec3(0.,1.,0.))*1.2);outColor=vec4(applyFog(l,vP)*a,a);return;}
+  if(vT==1.){a*=(1.-abs(vQ.x))*(1.-vQ.y*vQ.y);outColor=vec4(c*a*3.,0.);return;}
+  if(vT==2.){a*=pow(1.-d,2.2);outColor=vec4(c*a*2.4,0.);return;}
+  if(vT==3.){float n=texture(uNoise,vQ*.2+vS).r;if(d+n*.7>1.)discard;vec3 l=c*(uAmbient+uSunCol*.35);outColor=vec4(applyFog(l,vP)*a,a);return;}
+  if(vT==4.){if(abs(vQ.x)*1.9+vQ.y*vQ.y>1.)discard;vec3 l=c*(uAmbient+uSunCol*.6);outColor=vec4(applyFog(l,vP)*a,a);return;}
+  float s=pow(max(0.,1.-abs(vQ.x)*6.),2.)*(1.-abs(vQ.y))+pow(max(0.,1.-abs(vQ.y)*6.),2.)*(1.-abs(vQ.x))+pow(1.-d,4.)*1.5;outColor=vec4(c*a*s*2.2,0.);}` }), 72);
+
+    this.fg = quad(); this.fa = attr(this.fg, 'iA', FL, 4); this.fb = attr(this.fg, 'iB', FL, 4);
+    add(this.fg, material({ ...pre, vert: /* glsl */ `in vec4 iA,iB;out vec2 vQ;out vec3 vP;flat out vec4 vB;flat out float vS;void main(){vQ=position.xy;vB=iB;vS=iA.x*.77+iA.z*1.3;vec3 p=iA.xyz,f=normalize(vec3(cameraPosition.x-p.x,0.,cameraPosition.z-p.z)),r=vec3(f.z,0.,-f.x);
+  if(iB.w>0.)p+=r*position.x*iB.w+vec3(0.,(position.y*.5+.5)*iA.w,0.);else{p+=r*position.x*iA.w*.62+vec3(uWind.x,0.,uWind.y)*(position.y+1.)*(position.y+1.)*iA.w*.05+vec3(0.,(position.y*.5+.42)*iA.w*2.1,0.)+f*.06;}vP=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+      frag: /* glsl */ `in vec2 vQ;in vec3 vP;flat in vec4 vB;flat in float vS;void main(){float y=vQ.y*.5+.5;
+  if(vB.w>0.){float x=abs(vQ.x),n=texture(uNoise,vec2(vQ.x*.12+vS,y*.7-uTime*.12)).r;float a=pow(1.-x,2.)*.35+pow(max(0.,1.-x*4.5),2.)*.9;a*=pow(1.-y,1.35)*(.6+.8*n)*smoothstep(0.,.02,y);outColor=vec4(vB.rgb*a*2.,0.);return;}
+  float t=uTime*1.05+vS;vec2 u=vec2(vQ.x*.16+vS,y*.24-t*.42);float n=texture(uNoise,u).r*.6+texture(uNoise,u*2.3-vec2(0.,t*.35)).g*.4;float x=vQ.x+(n-.5)*1.5*y+sin(t*3.+y*5.)*.07*y;float w=mix(.62,.06,pow(y,.8));float f=smoothstep(w,w*.12,abs(x))*smoothstep(1.02,.45,y+(n-.42)*.95)*smoothstep(0.,.08,y);if(f<.01)discard;
+  vec3 c=mix(vec3(1.7,.2,.015),vec3(3.2,1.35,.2),smoothstep(.15,.65,f));c=mix(c,vec3(4.,2.9,1.3),smoothstep(.6,1.,f)*(1.-y));outColor=vec4(applyFog(c*f*1.5,vP)*min(1.,f*2.),f*.35);}` }), 71);
+
+    this.rg = new T.InstancedBufferGeometry(); { const p: number[] = [], ix: number[] = [], A = 44, R = 9; for (let j = 0; j <= R; j++) for (let i = 0; i <= A; i++) p.push(Math.cos((i / A) * Math.PI * 2) * (j / R), 0, Math.sin((i / A) * Math.PI * 2) * (j / R)); for (let j = 0; j < R; j++) for (let i = 0; i < A; i++) { const a = j * (A + 1) + i; ix.push(a, a + 1, a + A + 1, a + 1, a + A + 2, a + A + 1); } this.rg.setAttribute('position', new T.Float32BufferAttribute(p, 3)); this.rg.setIndex(ix); this.rg.instanceCount = 0; }
+    this.ra = attr(this.rg, 'iA', RINGS, 4); this.rb = attr(this.rg, 'iB', RINGS, 4); this.rc = attr(this.rg, 'iC', RINGS, 4);
+    add(this.rg, material({ ...pre, vert: /* glsl */ `in vec4 iA,iB,iC;out vec2 vQ;flat out vec4 vB,vC;out vec3 vP;void main(){float c=cos(iC.y),s=sin(iC.y);vQ=position.xz;vB=iB;vC=iC;vec2 q=mat2(c,-s,s,c)*position.xz;vec2 w=iA.xy+q*iA.z;float y=iC.z>-900.?iC.z:groundH(w);vP=vec3(w.x,y+.07,w.y);vec4 p=projectionMatrix*viewMatrix*vec4(vP,1.);p.z-=.0012*p.w;gl_Position=p;}`,
+      // kinds: 0 thin ring · 1 danger disc filling up · 2 shockwave · 3 danger cone · 4 aim circle · 5 soft shadow
+      frag: /* glsl */ `in vec2 vQ;flat in vec4 vB,vC;in vec3 vP;void main(){float d=length(vQ),k=vC.x,a=0.;float w=max(fwidth(d)*1.6,.03);
+  if(vC.w==0.)a=smoothstep(w,0.,abs(d-.93))*1.2+smoothstep(.55,1.,d)*.12;
+  else if(vC.w==1.){a=smoothstep(w,0.,abs(d-.97))*1.3+.14+step(d,k)*.3+smoothstep(w*2.,0.,abs(d-k))*.7;}
+  else if(vC.w==2.){float e=abs(d-k);a=smoothstep(.22,0.,e)*(1.-k)*1.4*step(d,1.);}
+  else if(vC.w==3.){float g=abs(atan(vQ.x,vQ.y));if(g>.62)discard;a=smoothstep(w,0.,abs(d-.97))*1.2+smoothstep(.05,0.,abs(g-.6))*.8+.13+step(d,k)*.32;}
+  else if(vC.w==4.){float g=atan(vQ.x,vQ.y)+uTime*.8;a=smoothstep(w,0.,abs(d-.94))*step(.3,fract(g*8./6.2832))*1.4+smoothstep(w,0.,abs(d-.6))*.5+.07;}
+  else{a=(1.-smoothstep(.0,1.,d))*vB.a;outColor=vec4(0.,0.,0.,a);return;}
+  a*=vB.a*step(d,1.);outColor=vec4(vB.rgb*a*1.7,a*.25);}` }), 66);
+
+    this.bg = quad(); this.ba = attr(this.bg, 'iA', BARS, 4); this.bb = attr(this.bg, 'iB', BARS, 4); { const c = attr(this.bg, 'iC', BARS, 2); c.array.fill(1); }
+    add(this.bg, material({ ...pre, depthTest: false, vert: /* glsl */ `in vec4 iA,iB;in vec2 iC;out vec2 vQ;flat out vec4 vB;flat out vec2 vC;void main(){vQ=position.xy*.5+.5;vB=iB;vC=iC;vec4 p=projectionMatrix*viewMatrix*vec4(iA.xyz,1.);float k=clamp(9./p.w,.35,1.5);p.xy+=position.xy*vec2(iA.w*.05*projectionMatrix[0][0]/projectionMatrix[1][1],.0062)*k*p.w;gl_Position=p;}`,
+      frag: /* glsl */ `in vec2 vQ;flat in vec4 vB;flat in vec2 vC;void main(){float e=step(.018,vQ.x)*step(vQ.x,.982)*step(.16,vQ.y)*step(vQ.y,.84);float x=(vQ.x-.018)/.964;vec3 c=vec3(.012);if(e>.5){c=x<vB.w?vB.rgb*(.75+.5*vQ.y):x<vC.x?vec3(.7,.62,.45):vec3(.03,.028,.03);}float a=vC.y;outColor=vec4(c*a*1.4,a*.9);}` }), 90);
+
+    this.tg = new T.BufferGeometry(); this.tp = new T.BufferAttribute(new Float32Array(TR * SEG * 2 * 3), 3); this.tc = new T.BufferAttribute(new Float32Array(TR * SEG * 2 * 4), 4); this.tp.setUsage(T.DynamicDrawUsage); this.tc.setUsage(T.DynamicDrawUsage); this.tg.setAttribute('position', this.tp); this.tg.setAttribute('aK', this.tc);
+    { const ix: number[] = []; for (let t = 0; t < TR; t++) for (let i = 0; i < SEG - 1; i++) { const a = (t * SEG + i) * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } this.tg.setIndex(ix); }
+    add(this.tg, material({ ...pre, vert: 'in vec4 aK;out vec4 vK;void main(){vK=aK;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}', frag: 'in vec4 vK;void main(){float a=vK.a*vK.a;outColor=vec4(vK.rgb*a,a*.08);}' }), 73);
+  }
+
+  // ---- particles ---------------------------------------------------------------------------
+  emit(k: number, x: number, y: number, z: number, o: { n?: number; v?: number; up?: number; s?: number; gs?: number; life?: number; g?: number; drag?: number; c?: RGB; a?: number; dir?: RGB; spread?: number; r?: number }) {
+    const n = o.n ?? 1, v = o.v ?? 1, sp = o.spread ?? 1, d = o.dir ?? [0, 0, 0], c = o.c ?? [1, 1, 1], R = o.r ?? 0.05;
+    for (let i = 0; i < n; i++) {
+      if (this.parts.length >= CAP) this.parts.shift(); const m = (o.life ?? 0.6) * (0.65 + Math.random() * 0.7), a = Math.random() * 6.283, e = Math.random() * 2 - 1, q = Math.sqrt(1 - e * e), w = v * (0.35 + Math.random() * 0.9);
+      this.parts.push({ x: x + (Math.random() - 0.5) * 2 * R, y: y + (Math.random() - 0.5) * 2 * R, z: z + (Math.random() - 0.5) * 2 * R, vx: (Math.cos(a) * q * sp + d[0]) * w, vy: (e * sp + d[1]) * w + (o.up ?? 0) * (0.6 + Math.random() * 0.6), vz: (Math.sin(a) * q * sp + d[2]) * w, s: (o.s ?? 0.1) * (0.7 + Math.random() * 0.6), gs: o.gs ?? 0, life: m, max: m, g: o.g ?? 0, drag: o.drag ?? 0.5, r: c[0], gr: c[1], b: c[2], a: o.a ?? 1, k, floor: k === P.blood || k === P.spark ? this.floor(x, z) + 0.03 : -999 });
+    }
+  }
+  hit(x: number, y: number, z: number, dir: RGB, kind: 'flesh' | 'metal' | 'stone' | 'bone' | 'wood', power = 1) {
+    if (kind === 'flesh') { this.emit(P.blood, x, y, z, { n: 9 * power, v: 3.6, up: 1, s: 0.035, life: 0.7, g: 9.8, c: [0.16, 0.006, 0.004], dir, spread: 0.6 }); this.emit(P.smoke, x, y, z, { n: 2, v: 0.8, s: 0.14, gs: 0.6, life: 0.3, c: [0.3, 0.012, 0.01], a: 0.7, dir }); }
+    else if (kind === 'wood') this.emit(P.leaf, x, y, z, { n: 7, v: 3, up: 1, s: 0.045, life: 0.7, g: 9, c: [0.22, 0.13, 0.06], dir }); else { this.emit(P.spark, x, y, z, { n: 12 * power, v: 7, s: 0.02, life: 0.3, g: 9, c: [1, 0.62, 0.25], dir, spread: 0.8 }); if (kind !== 'metal') this.emit(P.smoke, x, y, z, { n: 3, v: 1, s: 0.18, gs: 0.7, life: 0.5, c: kind === 'bone' ? [0.5, 0.47, 0.4] : [0.34, 0.32, 0.29], a: 0.6 }); }
+    this.emit(P.glow, x, y, z, { n: 1, v: 0, s: 0.42 * power, gs: 1, life: 0.09, c: kind === 'flesh' ? [1, 0.55, 0.35] : [1, 0.85, 0.6] });
+  }
+  dust(x: number, y: number, z: number, n = 3, s = 0.25) { this.emit(P.smoke, x, y + 0.08, z, { n, v: 0.9, up: 0.35, s, gs: 0.75, life: 0.8, c: [0.34, 0.28, 0.2], a: 0.42, r: 0.15 }); }
+  flashLight(x: number, y: number, z: number, r: number, c: RGB, t = 0.25) { this.bursts.push({ x, y, z, r, c, t, m: t }); }
+  boom(x: number, y: number, z: number, r: number, c: RGB) { this.emit(P.glow, x, y + 0.5, z, { n: 3, v: 1, s: r * 0.5, gs: r * 1.6, life: 0.22, c }); this.emit(P.spark, x, y + 0.4, z, { n: 26, v: r * 3.4, up: 2, s: 0.035, life: 0.55, g: 8, c }); this.emit(P.smoke, x, y + 0.3, z, { n: 9, v: r * 0.8, up: 0.8, s: r * 0.22, gs: r * 0.3, life: 1.1, c: [0.24, 0.21, 0.18], a: 0.55, r: r * 0.3 }); this.flashLight(x, y + 1, z, r * 4, c.map((v) => v * 6) as RGB, 0.35); }
+
+  // ---- blade trails ----------------------------------------------------------------------------
+  trail(owner: unknown, ax: number, ay: number, az: number, bx: number, by: number, bz: number, c: RGB) {
+    let t = this.trails.find((q) => q.owner === owner && q.live); if (!t) { if (this.trails.length >= TR) return; t = { pts: new Float32Array(SEG * 6), n: 0, c, a: 1, owner, live: true }; this.trails.push(t); }
+    t.a = 1; t.c = c; if (t.n === SEG) t.pts.copyWithin(0, 6); else t.n++; t.pts.set([ax, ay, az, bx, by, bz], (t.n - 1) * 6);
+  }
+  endTrail(owner: unknown) { for (const t of this.trails) if (t.owner === owner) t.live = false; }
+
+  update(dt: number, cam: T.Vector3) {
+    const dead: number[] = []; let i = 0;
+    for (const p of this.parts) {
+      p.life -= dt; if (p.life <= 0) { dead.push(i++); continue; } const d = Math.exp(-p.drag * dt * (p.k === P.smoke ? 2.4 : 1)); p.vx *= d; p.vz *= d; p.vy = p.vy * d - p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.s += p.gs * dt;
+      if (p.y < p.floor) { p.y = p.floor; p.vx *= 0.4; p.vz *= 0.4; p.vy = p.k === P.spark ? -p.vy * 0.35 : 0; }
+      const t = p.life / p.max, f = p.k === P.smoke ? Math.min(1, (1 - t) * 6) * t : Math.min(1, t * 2.4), j = i++; this.pa.setXYZW(j, p.x, p.y, p.z, p.s); this.pb.setXYZW(j, p.r, p.gr, p.b, p.a * f); this.pc.setXYZW(j, p.k === P.spark ? p.vx * 0.12 : p.life, p.vy * 0.12, p.vz * 0.12, p.k);
+    }
+    for (let k = dead.length - 1; k >= 0; k--) { const j = dead[k], l = this.parts.length - 1; if (j !== l) { this.parts[j] = this.parts[l]; for (const a of [this.pa, this.pb, this.pc]) a.setXYZW(j, a.getX(l), a.getY(l), a.getZ(l), a.getW(l)); } this.parts.pop(); }
+    this.flush(this.pg, this.parts.length, this.pa, this.pb, this.pc);
+
+    if ((this.scan -= dt) <= 0) { this.scan = 0.35; this.near = this.fires.filter((f) => Math.abs(f.x - cam.x) < 230 && Math.abs(f.z - cam.z) < 230).sort((a, b) => Math.hypot(a.x - cam.x, a.z - cam.z) - Math.hypot(b.x - cam.x, b.z - cam.z)).slice(0, FL - 24); }
+    let n = 0; for (const f of this.near) { this.fa.setXYZW(n, f.x, f.y, f.z, 0.62 * f.s + 0.12); this.fb.setXYZW(n++, 0, 0, 0, 0); if (Math.random() < dt * 1.6 * f.s && Math.hypot(f.x - cam.x, f.z - cam.z) < 30) this.emit(P.glow, f.x, f.y + f.s * 0.6, f.z, { v: 0.25, up: 1.1, s: 0.018, life: 1.3, drag: 0.2, c: [1, 0.4, 0.08], r: 0.15 * f.s }); }
+    for (const b of this.beams) { if (n >= FL) break; this.fa.setXYZW(n, b.x, b.y, b.z, b.h); this.fb.setXYZW(n++, b.c[0] * b.a, b.c[1] * b.a, b.c[2] * b.a, b.w); } this.beams.length = 0; this.flush(this.fg, n, this.fa, this.fb);
+
+    n = 0; for (const r of this.rings) { if (n >= RINGS) break; this.ra.setXYZW(n, r.x, r.z, r.r, 0); this.rb.setXYZW(n, r.c[0], r.c[1], r.c[2], r.a); this.rc.setXYZW(n++, r.fill, r.yaw ?? 0, r.y ?? -999, r.k); } this.rings.length = 0; this.flush(this.rg, n, this.ra, this.rb, this.rc);
+    n = 0; const bc = this.bg.attributes.iC as T.InstancedBufferAttribute; for (const b of this.bars) { if (n >= BARS) break; this.ba.setXYZW(n, b.x, b.y, b.z, b.w); this.bb.setXYZW(n, b.c[0], b.c[1], b.c[2], b.v); bc.setXY(n++, b.g, b.a); } this.bars.length = 0; this.flush(this.bg, n, this.ba, this.bb, bc);
+
+    // lamps: spells and blasts first, then the nearest flames
+    let l = 0; const put = (x: number, y: number, z: number, r: number, c: RGB, k: number) => { if (l >= MAX_LIGHTS) return; U.uLightP.value[l].set(x, y, z, r); U.uLightC.value[l++].set(c[0] * k, c[1] * k, c[2] * k); };
+    for (let k = this.bursts.length - 1; k >= 0; k--) { const b = this.bursts[k]; if ((b.t -= dt) <= 0) this.bursts.splice(k, 1); else put(b.x, b.y, b.z, b.r, b.c, b.t / b.m); } for (const b of this.lamps) put(b.x, b.y, b.z, b.r, b.c, 1); this.lamps.length = 0;
+    const t = U.uTime.value; for (const f of this.near) { if (l >= MAX_LIGHTS) break; const k = 0.85 + 0.15 * Math.sin(t * 9 + f.x) * Math.sin(t * 13.7 + f.z); put(f.x, f.y + 0.4 * f.s, f.z, 6 + 9 * f.s, [5.2, 2.1, 0.55], k * (0.4 + 0.6 * f.s)); } U.uLightN.value = l;
+
+    for (let k = this.trails.length - 1; k >= 0; k--) { const q = this.trails[k]; if (!q.live || (q.a -= dt * 3) < 0.4) q.live = false; if (!q.live) { q.pts.copyWithin(0, 6); if (--q.n < 2) this.trails.splice(k, 1); } }
+    this.tp.array.fill(0); for (let k = 0; k < this.trails.length; k++) { const q = this.trails[k]; for (let s = 0; s < SEG; s++) { const j = Math.min(q.n - 1, s), o = (k * SEG + s) * 2, a = q.n > 1 ? j / (q.n - 1) : 0; for (let e = 0; e < 2; e++) { this.tp.setXYZ(o + e, q.pts[j * 6 + e * 3], q.pts[j * 6 + e * 3 + 1], q.pts[j * 6 + e * 3 + 2]); this.tc.setXYZW(o + e, q.c[0], q.c[1], q.c[2], s < q.n ? a * (e ? 0.95 : 0.12) : 0); } } }
+    this.tg.setDrawRange(0, this.trails.length * (SEG - 1) * 6); this.tp.needsUpdate = this.tc.needsUpdate = true;
+  }
+  private flush(g: T.InstancedBufferGeometry, n: number, ...a: T.InstancedBufferAttribute[]) { g.instanceCount = n; for (const q of a) { q.clearUpdateRanges(); if (n) { q.addUpdateRange(0, n * q.itemSize); q.needsUpdate = true; } } }
+}

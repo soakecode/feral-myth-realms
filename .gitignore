@@ -19,3 +19,6 @@ packages/shared/dist/
 # Concept-art source styleboards live at repo root with non-ASCII names.
 # The served copies in apps/client/public/assets/concept/ ARE versioned.
 /*.png
+
+# Character bake cache (apps/client/tools/bake-cast.mjs)
+apps/client/tools/.cache/
