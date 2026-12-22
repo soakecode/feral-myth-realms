@@ -52,12 +52,14 @@ const loader = new GLTFLoader();
  * bones are stripped from the clips at load time.
  */
 const PROPORTIONS_RAW: Record<string, [number, number, number]> = {
-  head: [0.66, 0.66, 0.66],
+  head: [0.46, 0.46, 0.46],
   'hand.l': [0.86, 0.86, 0.86],
   'hand.r': [0.86, 0.86, 0.86],
-  'upperleg.l': [0.96, 1.2, 0.96],
-  'upperleg.r': [0.96, 1.2, 0.96],
-  spine: [0.97, 1.1, 0.97],
+  'upperleg.l': [0.94, 1.55, 0.94],
+  'upperleg.r': [0.94, 1.55, 0.94],
+  spine: [0.92, 1.19, 0.92],
+  'lowerleg.l': [1,1.14,1],
+  'lowerleg.r': [1,1.14,1],
   'upperarm.l': [0.95, 1.1, 0.95],
   'upperarm.r': [0.95, 1.1, 0.95],
 };
@@ -94,6 +96,29 @@ function gradeMaterial(mat: THREE.Material) {
   m.needsUpdate = true;
 }
 
+const clothMaps = new Map<string, THREE.MeshStandardMaterial>();
+// These garments have palette-atlas UVs. Reproject only the garment mesh,
+// retaining skin indices and weights so the fabric follows the original rig.
+function dressGarment(mesh: THREE.Mesh) {
+  const fabric: Record<string,string> = {Barbarian_Cape:'mantle',Barbarian_Hat:'mantle',Mage_Cape:'cape',Mage_Hat:'wool'};
+  const key=fabric[mesh.name];
+  if(!key)return false;
+  let material=clothMaps.get(key);
+  if(!material){
+    const map=new THREE.TextureLoader().load('/heroes/'+key+'.webp');
+    map.wrapS=map.wrapT=THREE.RepeatWrapping;map.colorSpace=THREE.SRGBColorSpace;
+    material=new THREE.MeshStandardMaterial({map,roughness:.96,side:THREE.DoubleSide});
+    clothMaps.set(key,material);
+  }
+  const geo=mesh.geometry.clone(),pos=geo.attributes.position,uv=[];
+  for(let i=0;i<pos.count;i++)uv.push((pos.getX(i)+.32*pos.getZ(i))*2.5,pos.getY(i)*2.5);
+  if(mesh.name==='Barbarian_Cape'){
+    for(let i=0;i<pos.count;i++)pos.setY(i,pos.getY(i)*.67);
+    geo.computeVertexNormals();geo.computeBoundingSphere();
+  }
+  geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));mesh.geometry=geo;mesh.material=material;return true;
+}
+
 function applyProportions(root: THREE.Object3D) {
   const toe = root.getObjectByName(san('toes.l'));
   root.updateMatrixWorld(true);
@@ -118,8 +143,16 @@ export function preloadModel(url: string): Promise<LoadedModel | null> {
       scene.traverse((o) => {
         const m = o as THREE.Mesh;
         if (m.isMesh) {
-          m.castShadow = true; m.frustumCulled = false;
-          if (rigged) (Array.isArray(m.material) ? m.material : [m.material]).forEach(gradeMaterial);
+          m.castShadow = true;
+          // cull off-screen characters; a generous sphere covers animated poses
+          m.frustumCulled = true;
+          m.geometry.computeBoundingSphere();
+          if ((m as THREE.SkinnedMesh).isSkinnedMesh) {
+            (m as THREE.SkinnedMesh).computeBoundingSphere();
+            const bs = (m as THREE.SkinnedMesh).boundingSphere;
+            if (bs) bs.radius *= 1.8;
+          }
+          if (rigged && !dressGarment(m)) (Array.isArray(m.material) ? m.material : [m.material]).forEach(gradeMaterial);
         }
       });
       if (rigged) {
@@ -172,6 +205,13 @@ export async function instantiateModel(url: string, targetHeight: number): Promi
   const wrapper = new THREE.Group();
   wrapper.add(inst);
   if (inst.getObjectByName(san('upperleg.l'))) applyProportions(inst);
+  // The packs ship every weapon/shield variant parented to the hand slots;
+  // keep one per hand (fewer draw calls, cleaner silhouette).
+  for (const slot of ['handslot.l', 'handslot.r']) {
+    const bone = inst.getObjectByName(san(slot));
+    const staff=bone?.children.find(c=>url.endsWith('Mage.glb') && c.name==='2H_Staff');
+    bone?.children.forEach((c, i) => { c.visible = staff ? c===staff : i===0; });
+  }
 
   const mixer = new THREE.AnimationMixer(inst);
   const find = (re: RegExp) => model.animations.find((c) => re.test(c.name));

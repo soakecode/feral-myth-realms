@@ -62,3 +62,7 @@ spritesheets con celdas regulares, atlas TexturePacker/Aseprite, o modelos GLTF/
 con animaciones. El siguiente paso razonable es separar assets en `characters`,
 `enemies`, `resources`, `terrain` y `ui` en lugar de seguir recortando laminas
 conceptuales completas.
+
+## Expedition heroes
+
+The two WebP portraits in `apps/client/public/heroes/` and the three garment swatches are derived from the berserker and arcane mage reference sheets supplied by the project owner for this redesign. The playable characters retain the KayKit animated meshes. The garment UV projection, first-person equipment and campaign buildings are implemented in the client.

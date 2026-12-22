@@ -19,7 +19,23 @@ export class AudioSystem {
   private mutedFlag = false;
   private disposed = false;
 
+  private readonly lastEffect = new Map<SfxName, number>();
+  private paused=false;
+  setPaused(paused:boolean){this.paused=paused;this.visibility();}
+  private readonly visibility = () => {
+    if (!this.ctx) return;
+    void ((document.hidden || this.paused) ? this.ctx.suspend() : this.ctx.resume()).catch(() => undefined);
+  };
+  private readonly pageHide = () => {
+    void this.ctx?.close().catch(() => undefined);
+    this.ctx = null;
+    this.master = null;
+    this.lastEffect.clear();
+  };
+
   constructor() {
+    document.addEventListener('visibilitychange', this.visibility);
+    window.addEventListener('pagehide', this.pageHide);
     try { this.mutedFlag = localStorage.getItem(MUTE_KEY) === '1'; } catch { /* private mode */ }
   }
 
@@ -33,8 +49,11 @@ export class AudioSystem {
     try {
       this.ctx = new AC();
       this.master = this.ctx.createGain();
-      this.master.gain.value = this.mutedFlag ? 0 : 0.55;
-      this.master.connect(this.ctx.destination);
+      this.master.gain.value = this.mutedFlag ? 0 : 0.32;
+      const limiter = this.ctx.createDynamicsCompressor();
+      limiter.threshold.value = -12;
+      limiter.ratio.value = 16;
+      this.master.connect(limiter).connect(this.ctx.destination);
       this.startAmbient();
     } catch {
       this.ctx = null;
@@ -45,7 +64,7 @@ export class AudioSystem {
     this.mutedFlag = !this.mutedFlag;
     try { localStorage.setItem(MUTE_KEY, this.mutedFlag ? '1' : '0'); } catch { /* */ }
     if (this.master && this.ctx) {
-      this.master.gain.setTargetAtTime(this.mutedFlag ? 0 : 0.55, this.ctx.currentTime, 0.05);
+      this.master.gain.setTargetAtTime(this.mutedFlag ? 0 : 0.32, this.ctx.currentTime, 0.05);
     }
     return this.mutedFlag;
   }
@@ -55,7 +74,7 @@ export class AudioSystem {
   private startAmbient() {
     const ctx = this.ctx!;
     this.ambient = ctx.createGain();
-    this.ambient.gain.value = 0.16;
+    this.ambient.gain.value = 0.075;
     this.ambient.connect(this.master!);
 
     // Wind: looped brown noise through a slowly-wandering lowpass.
@@ -106,6 +125,8 @@ export class AudioSystem {
   sfx(name: SfxName) {
     if (!this.ctx || !this.master || this.mutedFlag) return;
     const t = this.ctx.currentTime;
+    if (this.ctx.state !== 'running' || t - (this.lastEffect.get(name) ?? -Infinity) < (name === 'horn' ? 5 : .12)) return;
+    this.lastEffect.set(name, t);
     switch (name) {
       case 'attack': this.noiseBurst(t, 0.09, 1700, 0.5, 'bandpass'); break;
       case 'ability':
@@ -174,11 +195,11 @@ export class AudioSystem {
         this.tone(t + 0.02, 120, 50, 0.3, 'sine', 0.4);
         break;
       case 'crit':
-        this.tone(t, 90, 40, 0.28, 'sine', 0.55);
-        this.noiseBurst(t, 0.14, 500, 0.55, 'lowpass');
+        this.tone(t, 90, 40, 0.28, 'sine', 0.32);
+        this.noiseBurst(t, 0.14, 500, 0.32, 'lowpass');
         break;
       case 'crumble':
-        this.noiseBurst(t, 0.5, 240, 0.55, 'lowpass');
+        this.noiseBurst(t, 0.5, 240, 0.32, 'lowpass');
         this.tone(t, 140, 38, 0.45, 'sawtooth', 0.25);
         break;
     }
@@ -211,6 +232,8 @@ export class AudioSystem {
   }
 
   dispose() {
+    document.removeEventListener('visibilitychange', this.visibility);
+    window.removeEventListener('pagehide', this.pageHide);
     this.disposed = true;
     void this.ctx?.close().catch(() => undefined);
     this.ctx = null;

@@ -1,0 +1,385 @@
+.expedition {
+  position: absolute;
+  inset: 0;
+  background: #111719;
+  color: #f2ecdd;
+  font:
+    16px/1.45 'Segoe UI',
+    sans-serif;
+  overflow: auto;
+  color-scheme: dark;
+}
+.expedition [hidden] {
+  display: none !important;
+}
+.expedition button,
+.expedition input,
+.expedition select {
+  font: inherit;
+  color: inherit;
+}
+.expedition button,
+.expedition select,
+.expedition input[type='number'] {
+  background: #182023;
+  border: 1px solid #736956;
+  padding: 0.55rem 0.85rem;
+}
+.expedition button {
+  cursor: pointer;
+}
+.expedition button:hover,
+.expedition button:focus-visible {
+  background: #615139;
+  color: white;
+}
+.expedition h1,
+.expedition h2,
+.expedition h3 {
+  font-family: Georgia, serif;
+  font-weight: 500;
+  line-height: 1.04;
+}
+.setup {
+  display: grid;
+  align-items: center;
+  padding: clamp(18px, 4vh, 58px) clamp(20px, 7vw, 100px);
+  isolation: isolate;
+  overflow-x: clip;
+  background: radial-gradient(at 78% 40%, #384143, #131819 70%);
+}
+.champion-art {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 0 40%;
+}
+.champion-art::before {
+  content: '';
+  position: absolute;
+  height: 100%;
+  aspect-ratio: 467 / 768;
+  left: 50%;
+  transform: translateX(-50%);
+  background: url('/heroes/berserker.webp') center/cover no-repeat;
+  mask-image: linear-gradient(90deg, transparent, black 17%, black 72%, transparent 90%);
+}
+.setup[data-hero='arcanist'] .champion-art::before {
+  background-image: url('/heroes/arcanist.webp');
+}
+.setup form {
+  width: min(28rem, 50vw);
+}
+.setup h1 {
+  font-size: clamp(2rem, 4.7vw, 4.8rem);
+  letter-spacing: -0.04em;
+  margin: 0.3em 0;
+}
+.setup form > label,
+.setup details label {
+  display: grid;
+  gap: 0.22rem;
+  margin: 0.75rem 0;
+}
+.setup label,
+.setup summary,
+.setup legend {
+  font-size: 0.85rem;
+  color: #c5bda9;
+}
+.setup .back {
+  border: 0;
+  background: transparent;
+  padding: 0.25rem 0;
+  color: #d9cdb5;
+}
+.setup details {
+  margin: 0.75rem 0;
+}
+.setup summary {
+  cursor: pointer;
+}
+.champions {
+  border: 0;
+  display: flex;
+  gap: 0.45rem;
+}
+.champions legend {
+  margin-bottom: 0.4rem;
+}
+.champions label {
+  position: relative;
+  cursor: pointer;
+}
+.champions input {
+  position: absolute;
+  opacity: 0;
+}
+.champions span {
+  display: block;
+  border-bottom: 2px solid #555c58;
+  padding: 0.4rem 0.8rem;
+}
+.champions input:checked + span {
+  color: #fff3d4;
+  border-color: #deb575;
+  background: #33342e;
+}
+.champions input:focus-visible + span {
+  outline: 2px solid #e6d3ac;
+}
+.role-detail,
+.save-hint {
+  font-size: 0.85rem;
+  color: #b9b6aa;
+  margin: 0.4rem 0 0.7rem;
+}
+.setup button:not([type]) {
+  color: #171912;
+  background: #d9bc86;
+  border-color: #dcc695;
+}
+.field {
+  overflow: hidden;
+}
+.field > canvas {
+  display: block;
+  touch-action: none;
+}
+.field header,
+.field aside,
+.field footer,
+.meters,
+.orders,
+.pause,
+.debrief,
+.telemetry,
+.reticle,
+.march {
+  position: absolute;
+}
+.field header,
+.field aside,
+.meters {
+  pointer-events: none;
+  text-shadow:
+    0 1px 5px #000,
+    0 1px 2px #000;
+}
+.field header {
+  left: 0;
+  top: 0;
+  padding: 16px 38px 28px 18px;
+  background: linear-gradient(135deg, #101717dd, transparent 88%);
+}
+.field header small {
+  font-size: 0.62rem;
+  letter-spacing: 0.18em;
+  color: #e5c994;
+}
+.field header h2 {
+  font-size: clamp(1.2rem, 2.4vw, 2rem);
+  margin: 0.12rem 0 0.35rem;
+}
+.field output,
+.meters span {
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.field aside {
+  right: 12px;
+  top: 12px;
+  text-align: right;
+  max-width: 45%;
+  display: grid;
+  justify-items: end;
+  gap: 4px;
+}
+.map {
+  width: clamp(80px, 13vw, 148px);
+  height: auto;
+  border-radius: 50%;
+  border: 1px solid #cab58a99;
+  opacity: 0.94;
+}
+.field aside b {
+  font-size: 0.77rem;
+  background: #111b1dcc;
+  padding: 0.25rem 0.5rem;
+  font-weight: 550;
+}
+.field footer {
+  bottom: max(12px, env(safe-area-inset-bottom));
+  right: 12px;
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+  justify-content: end;
+  max-width: 78%;
+}
+.field footer button,
+.orders button {
+  font-size: 0.8rem;
+  background: #131b1deb;
+  border-color: #77705c;
+  min-height: 36px;
+}
+.meters {
+  bottom: 16px;
+  left: 16px;
+  display: grid;
+  gap: 2px;
+}
+.meters progress {
+  width: clamp(80px, 13vw, 170px);
+  height: 7px;
+  accent-color: #c69165;
+}
+.reticle {
+  pointer-events: none;
+  left: 50%;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #fff0ce;
+  box-shadow: 0 0 2px 1px #1119;
+}
+.orders {
+  bottom: 65px;
+  right: 14px;
+  display: grid;
+  background: #182023f5;
+  padding: 12px;
+  gap: 5px;
+  max-width: 92vw;
+}
+.orders h3 {
+  font-size: 1.3rem;
+}
+.orders button {
+  text-align: left;
+}
+.orders strong,
+.orders small {
+  display: block;
+}
+.orders small {
+  color: #c3b9a2;
+}
+.pause,
+.debrief {
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #101718ea;
+  z-index: 3;
+  overflow: auto;
+  padding: 16px;
+}
+.pause article,
+.debrief article {
+  max-width: 30rem;
+}
+.pause h2,
+.debrief h1 {
+  font-size: 2.5rem;
+  margin-bottom: 0.6em;
+}
+.pause p,
+.debrief p {
+  margin-bottom: 0.8em;
+}
+.pause button,
+.debrief button {
+  margin: 3px;
+}
+.telemetry {
+  left: 14px;
+  top: 95px;
+  background: #111c;
+  padding: 3px 6px;
+  font-size: 0.73rem;
+}
+.march {
+  display: none;
+}
+@media (pointer: coarse) {
+  .march {
+    display: grid;
+    grid-template-columns: repeat(3, 40px);
+    grid-template-rows: repeat(2, 38px);
+    bottom: 70px;
+    left: 10px;
+    touch-action: none;
+  }
+  .march button {
+    padding: 0;
+  }
+  .march [data-step='KeyW'] {
+    grid-column: 2;
+  }
+  .march [data-step='KeyA'] {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .march [data-step='KeyS'] {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .march [data-step='KeyD'] {
+    grid-column: 3;
+    grid-row: 2;
+  }
+}
+@media (max-width: 600px) {
+  .setup form {
+    width: min(76vw, 26rem);
+  }
+  .champion-art {
+    inset: 0 -8% 0 18%;
+    opacity: 0.48;
+    mask-image: linear-gradient(90deg, transparent, #000);
+  }
+  .meters {
+    bottom: 68px;
+  }
+  .field footer {
+    max-width: 100%;
+    left: 5px;
+    right: 5px;
+  }
+  .field footer button {
+    font-size: 0.73rem;
+    padding: 0.45rem;
+  }
+  .field header {
+    padding: 8px;
+  }
+  .field header output {
+    font-size: 0.73rem;
+  }
+}
+@media (max-height: 500px) {
+  .setup {
+    align-items: start;
+  }
+  .setup h1 {
+    font-size: 2rem;
+  }
+  .setup h1 br {
+    display: none;
+  }
+  .setup form > label {
+    margin: 0.3rem 0;
+  }
+  .setup .save-hint {
+    display: none;
+  }
+  .map {
+    width: 76px;
+  }
+}
+
+.field[data-perspective='2'] .reticle {
+  display: none;
+}

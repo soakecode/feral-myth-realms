@@ -35,6 +35,7 @@ function loadProp(url: string): Promise<THREE.Object3D | null> {
  *  grip at the model origin, so the origin stays at the hand. */
 function fitProp(src: THREE.Object3D, length: number): THREE.Group {
   const obj = src.clone(true);
+  obj.traverse(o=>{o.userData.sharedProp=true;});
   const box = new THREE.Box3().setFromObject(obj);
   const size = box.getSize(new THREE.Vector3());
   const s = length / Math.max(size.x, size.y, size.z, 0.0001);
@@ -95,6 +96,7 @@ export class FirstPersonRig {
   private hasShield: boolean;
   private shield: THREE.Group | null = null;
 
+  private disposed=false;
   private swayX = 0;
   private swayY = 0;
   private bob = 0;
@@ -118,7 +120,7 @@ export class FirstPersonRig {
 
     // weapon: tilted forward-up out of the right fist
     void loadProp(spec.url).then((src) => {
-      if (!src) return;
+      if (!src || this.disposed) return;
       const w = fitProp(src, spec.length);
       w.rotation.set(0.55, 0, 0.25);
       w.position.set(0, 1.3, 0.2);
@@ -127,11 +129,27 @@ export class FirstPersonRig {
 
     if (spec.shield) {
       void loadProp(SHIELD_URL).then((src) => {
-        if (!src) return;
+        if (!src || this.disposed) return;
         const s = fitProp(src, 13);
         this.shield = s;
         this.root.add(s);
       });
+    } else if(classKey==='stag_druid'){
+      void loadProp(spec.url).then(src=>{
+        if(!src || this.disposed)return;
+        const axe=fitProp(src,spec.length);axe.rotation.set(.55,0,-.25);axe.position.y=1.3;this.leftHand.add(axe);
+      });
+    } else if(classKey==='raven_witch'){
+      const leather=new THREE.MeshStandardMaterial({color:0x443028,roughness:.88});
+      const paper=new THREE.MeshStandardMaterial({color:0xc2ac7a,roughness:1});
+      const book=new THREE.Group();
+      for(const side of [-1,1]){
+        const half=new THREE.Group();half.rotation.z=side*.16;
+        const cover=new THREE.Mesh(new THREE.BoxGeometry(3.2,.35,4.4),leather);
+        const pages=new THREE.Mesh(new THREE.BoxGeometry(3,.58,4.15),paper);
+        cover.position.set(side*1.6,0,0);pages.position.set(side*1.6,.38,0);half.add(cover,pages);book.add(half);
+      }
+      book.rotation.x=.72;book.position.set(0,2.4,0);this.leftHand.add(book);
     } else {
       // torch in the off hand
       const wood = new THREE.MeshStandardMaterial({ color: 0x5a3c22, roughness: 0.9 });
@@ -250,8 +268,10 @@ export class FirstPersonRig {
   }
 
   dispose() {
+    this.disposed=true;
     this.root.traverse((o) => {
       const m = o as THREE.Mesh;
+      if(m.userData.sharedProp)return;
       if (m.geometry) m.geometry.dispose();
       if (m.material) (Array.isArray(m.material) ? m.material : [m.material]).forEach((x) => x.dispose());
     });

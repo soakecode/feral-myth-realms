@@ -15,6 +15,8 @@ import {
 } from '@fmr/shared';
 import { AudioSystem } from './AudioSystem.js';
 import { FirstPersonRig } from './firstPerson.js';
+import { ForestBuilder, treeWind } from '../world3d/trees.js';
+import type { TreeKind } from '../world3d/trees.js';
 import { buildHeroMesh, CLASS_COLORS } from './heroMesh.js';
 import type { Rig } from './heroMesh.js';
 import { HERO_MODELS, ENEMY_MODELS, ENEMY_MODEL_HEIGHTS, UNIT_MODEL, RUIN_MODELS, instantiateModel, instantiateStatic, preloadModel } from './models.js';
@@ -24,6 +26,20 @@ import type {
 } from '@fmr/shared';
 import type { RealmRoomState } from '../net/RoomStateTypes.js';
 import type { PlayerSession } from '../auth/sessionStore.js';
+
+/** Integrated / mobile GPUs (shared memory, low fill rate). */
+function isIntegratedGpu(): boolean {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2') ?? document.createElement('canvas').getContext('webgl');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '';
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /Intel|UHD|Iris|Vega \d|Radeon\(TM\) Graphics|Radeon Graphics|Mali|Adreno|PowerVR|SwiftShader|llvmpipe|Microsoft Basic/i.test(name);
+  } catch {
+    return false;
+  }
+}
 
 /** Natural leaf green that biome accents are blended toward (avoids neon foliage). */
 const FOLIAGE_GREEN = new THREE.Color(0x4a6b2c);
@@ -96,7 +112,14 @@ export class Game3D {
   private fireflies: THREE.Points | null = null;
   private fireflyAnim: { base: Float32Array; phase: Float32Array } | null = null;
   private waterMeshes: THREE.Mesh[] = [];
-  private foliage: { mesh: THREE.Object3D; sway: number; phase: number }[] = [];
+  private forest: ForestBuilder | null = null;
+  // Performance: rolling frame timing, dynamic resolution and the F3 overlay
+  private perfFrames = 0;
+  private perfAccum = 0;
+  private perfMs = 16;
+  private resScale = 1;
+  private perfShown = false;
+  private shadowFrame = 0;
   private braziers: { flame: THREE.Mesh; base: number; phase: number }[] = [];
   // performance: fixed light pool fed by nearby sources
   private lightPool: THREE.PointLight[] = [];
@@ -213,7 +236,7 @@ export class Game3D {
   private settingsOpen = false;
   private disposed = false;
   private onResize = () => this.handleResize();
-  private onKeyDown = (e: KeyboardEvent) => this.handleKey(e.code, true);
+  private onKeyDown = (e: KeyboardEvent) => { if (e.code === 'F3') e.preventDefault(); this.handleKey(e.code, true); };
   private onKeyUp = (e: KeyboardEvent) => this.handleKey(e.code, false);
   private onPopState = () => this.handleBrowserBack();
 
@@ -230,10 +253,14 @@ export class Game3D {
     const coarse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
     const lowMem = typeof navigator !== 'undefined' && typeof (navigator as { deviceMemory?: number }).deviceMemory === 'number' && (navigator as { deviceMemory?: number }).deviceMemory! <= 2;
     const smallScreen = Math.min(window.innerWidth, window.innerHeight) < 560;
-    // Phones (coarse pointer) and very weak devices get the lighter pipeline.
-    this.quality = coarse || lowMem || smallScreen ? 'low' : 'high';
+    // Phones, very weak devices and integrated GPUs get the lighter pipeline;
+    // a saved choice from Settings ('fmr_quality') always wins.
+    let saved: string | null = null;
+    try { saved = localStorage.getItem('fmr_quality'); } catch { /* private mode */ }
+    this.quality = saved === 'high' || saved === 'low' ? saved
+      : coarse || lowMem || smallScreen || isIntegratedGpu() ? 'low' : 'high';
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: this.quality === 'high', preserveDrawingBuffer: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: this.quality === 'high', powerPreference: 'high-performance' });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.quality === 'high' ? 1.5 : 1.15));
     this.renderer.shadowMap.enabled = true;
@@ -256,6 +283,7 @@ export class Game3D {
     this.scene.add(this.camera);
 
     this.buildWorld();
+    if (import.meta.env.DEV) (window as unknown as { __fmrGame?: unknown }).__fmrGame = this;
     this.setupPostProcessing();
     this.initObjectives();
     this.setupRoomListeners();
@@ -372,16 +400,20 @@ export class Game3D {
     wall(70, WORLD.height + 80, WORLD.width + 12, WORLD.height / 2);
 
     // Data-driven obstacles (positions match server collision exactly)
+    const forest = new ForestBuilder(['oak', 'pine', 'dead', 'willow'], hi ? 3 : 2, 7);
+    this.forest = forest;
     for (const o of OBSTACLES) {
       const zone = zoneAt(o.x, o.y);
-      if (o.kind === 'tree') this.scene.add(this.makeTree(o.x, o.y, o.radius, zone.accent, hi));
-      else if (o.kind === 'rock') this.scene.add(this.makeRock(o.x, o.y, o.radius, hi));
+      if (o.kind === 'tree') this.plantTree(forest, o.x, o.y, o.radius * 4.4, zone.id, zone.accent);
+      else if (o.kind === 'rock') this.addRock(o.x, o.y, o.radius);
       else if (o.kind === 'ruin') this.placeRuin(o.x, o.y, o.radius, hi);
       else this.scene.add(this.makeWater(o.x, o.y, o.radius));
     }
 
     // Purely cosmetic dressing: dense woodland, undergrowth, crystals
-    this.scatterForest();
+    this.flushRocks(hi);
+    this.scatterForest(forest);
+    this.scene.add(forest.build(900, { shadows: hi }));
     this.scatterGrass();
     if (hi) this.scatterCrystals();
     this.loadEnvironment();
@@ -390,41 +422,27 @@ export class Game3D {
     this.buildAtmosphere();
   }
 
-  /**
-   * Dense visual-only woodland (no collision): one merged trunk + one merged
-   * crown-card geometry drawn as two InstancedMeshes with per-instance biome
-   * tinting — hundreds of extra trees for two draw calls. This is what turns
-   * a scatter of props into a forest.
-   */
-  private scatterForest() {
-    const R = 30;
-    const trunkGeo = new THREE.CylinderGeometry(R * 0.15, R * 0.34, R * 2.6, 7);
-    trunkGeo.translate(0, R * 1.3, 0);
-    const cardGeos: THREE.BufferGeometry[] = [];
-    for (let i = 0; i < 6; i++) {
-      const cg = new THREE.PlaneGeometry(R * 2.5, R * 2.0);
-      cg.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(
-        new THREE.Euler((Math.random() - 0.5) * 0.8, Math.random() * Math.PI, (Math.random() - 0.5) * 0.4)
-      ));
-      const a = (i / 6) * Math.PI * 2;
-      cg.translate(Math.cos(a) * R * 0.35, R * (2.6 + (i % 3) * 0.5), Math.sin(a) * R * 0.35);
-      cardGeos.push(cg);
-    }
-    const crownGeo = mergeGeometries(cardGeos);
-    if (!crownGeo) return;
-    const count = this.quality === 'high' ? 420 : 150;
-    const trunkInst = new THREE.InstancedMesh(
-      trunkGeo,
-      this.photoMat('bark_brown_02', 1, 2, { color: 0xa89a8a }),
-      count
-    );
-    const crownInst = new THREE.InstancedMesh(
-      crownGeo,
-      new THREE.MeshStandardMaterial({ map: this.getLeafTexture(), alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.95 }),
-      count
-    );
-    const dummy = new THREE.Object3D();
-    const col = new THREE.Color();
+  /** Species per biome: the grove is oak with pines, the hollow is pine, the
+   *  fen is willow and drowned dead wood, the ruins only keep dead trees. */
+  private treeKindFor(zoneId: string): TreeKind {
+    const r = Math.random();
+    if (zoneId === 'emerald_grove') return r < 0.75 ? 'oak' : 'pine';
+    if (zoneId === 'moonfen_marsh') return r < 0.6 ? 'willow' : r < 0.85 ? 'oak' : 'dead';
+    if (zoneId === 'obsidian_ruins') return r < 0.8 ? 'dead' : 'pine';
+    return r < 0.7 ? 'pine' : 'oak';
+  }
+
+  private plantTree(forest: ForestBuilder, x: number, z: number, height: number, zoneId: string, accent: number) {
+    const kind = this.treeKindFor(zoneId);
+    const tint = new THREE.Color(accent).lerp(FOLIAGE_GREEN, 0.72)
+      .offsetHSL((Math.random() - 0.5) * 0.04, -0.08, (Math.random() - 0.5) * 0.08);
+    if (kind === 'pine') tint.offsetHSL(0.02, -0.05, -0.08);
+    forest.add(kind, x, 0, z, height * (kind === 'pine' ? 1.15 : 1), Math.random() * Math.PI * 2, tint);
+  }
+
+  /** Visual-only woodland (no collision) drawn through the shared forest instancing. */
+  private scatterForest(forest: ForestBuilder) {
+    const count = this.quality === 'high' ? 360 : 140;
     let placed = 0;
     for (let i = 0; i < count * 6 && placed < count; i++) {
       const x = Math.random() * WORLD.width;
@@ -437,24 +455,9 @@ export class Game3D {
         : zone.id === 'moonfen_marsh' ? 0.72
         : zone.id === 'sunken_hollow' ? 0.5 : 0.22;
       if (Math.random() > keep) continue;
-      const s = 0.65 + Math.random() * 0.85;
-      dummy.position.set(x, 0, z);
-      dummy.rotation.y = Math.random() * Math.PI * 2;
-      dummy.scale.set(s, s * (0.85 + Math.random() * 0.4), s);
-      dummy.updateMatrix();
-      trunkInst.setMatrixAt(placed, dummy.matrix);
-      crownInst.setMatrixAt(placed, dummy.matrix);
-      col.set(zone.accent).lerp(FOLIAGE_GREEN, 0.55).offsetHSL((Math.random() - 0.5) * 0.03, -0.12, -0.06 + (Math.random() - 0.5) * 0.1);
-      crownInst.setColorAt(placed, col);
+      this.plantTree(forest, x, z, 30 * 4.4 * (0.65 + Math.random() * 0.85), zone.id, zone.accent);
       placed++;
     }
-    trunkInst.count = placed;
-    crownInst.count = placed;
-    trunkInst.instanceMatrix.needsUpdate = true;
-    crownInst.instanceMatrix.needsUpdate = true;
-    if (crownInst.instanceColor) crownInst.instanceColor.needsUpdate = true;
-    trunkInst.castShadow = this.quality === 'high';
-    this.scene.add(trunkInst, crownInst);
   }
 
   private addBraziers() {
@@ -629,8 +632,14 @@ export class Game3D {
   private texLoader = new THREE.TextureLoader();
 
   /** Photoscanned CC0 PBR map (Poly Haven), served as WebP from /textures. */
+  private photoCache = new Map<string, THREE.Texture>();
+
   private photoTex(file: string, srgb: boolean, rx = 1, ry = rx): THREE.Texture {
+    const key = file + '|' + rx.toFixed(3) + '|' + ry.toFixed(3);
+    const hit = this.photoCache.get(key);
+    if (hit) return hit;
     const t = this.texLoader.load('/textures/' + file + '.webp');
+    this.photoCache.set(key, t);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(rx, ry);
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;
@@ -664,7 +673,6 @@ export class Game3D {
 
   // Neutral-luminance detail textures: the material's color supplies the hue.
   private texStone: THREE.CanvasTexture | null = null;
-  private texLeaf: THREE.CanvasTexture | null = null;
   private texGrass: THREE.CanvasTexture | null = null;
 
   private getStoneTexture(): THREE.CanvasTexture {
@@ -691,39 +699,6 @@ export class Game3D {
     return this.texStone;
   }
 
-  /**
-   * Alpha-cutout foliage card: dense cloud of overlapping leaf shapes with
-   * ragged edges. Near-neutral luminance so the material color supplies the
-   * biome hue. This is how real-time games build convincing tree crowns.
-   */
-  private getLeafTexture(): THREE.CanvasTexture {
-    if (this.texLeaf) return this.texLeaf;
-    const S = 256;
-    const c = document.createElement('canvas'); c.width = c.height = S;
-    const ctx = c.getContext('2d')!;
-    ctx.clearRect(0, 0, S, S);
-    // leaf clusters, denser toward the center so card edges stay ragged
-    for (let i = 0; i < 1500; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const rad = Math.pow(Math.random(), 0.62) * S * 0.46;
-      const x = S / 2 + Math.cos(ang) * rad;
-      const y = S / 2 + Math.sin(ang) * rad;
-      const v = 120 + Math.floor(Math.random() * 120);
-      ctx.fillStyle = `rgba(${Math.round(v * 0.72)},${v},${Math.round(v * 0.6)},${0.75 + Math.random() * 0.25})`;
-      const w = 3 + Math.random() * 7;
-      const h = w * (0.45 + Math.random() * 0.4);
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(Math.random() * Math.PI);
-      ctx.beginPath(); ctx.ellipse(0, 0, w, h, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-    }
-    this.texLeaf = new THREE.CanvasTexture(c);
-    this.texLeaf.colorSpace = THREE.SRGBColorSpace;
-    this.texLeaf.anisotropy = this.quality === 'high' ? 4 : 1;
-    return this.texLeaf;
-  }
-
   /** Alpha-cutout grass tuft card (several curved blades). */
   private getGrassTexture(): THREE.CanvasTexture {
     if (this.texGrass) return this.texGrass;
@@ -748,75 +723,48 @@ export class Game3D {
     return this.texGrass;
   }
 
-  private makeTree(x: number, y: number, radius: number, accent: number, hi: boolean): THREE.Group {
-    // Human scale + organic silhouettes: bent smooth trunks with bark relief,
-    // canopies built from noise-displaced ellipsoids (deciduous) or smooth
-    // jittered cones (firs) — no faceted "block" trees.
-    const g = new THREE.Group();
-    const trunkGeo = jitterGeometry(new THREE.CylinderGeometry(radius * 0.15, radius * 0.34, radius * 2.6, 10, 4), radius * 0.04);
-    const trunk = new THREE.Mesh(
-      trunkGeo,
-      this.photoMat('bark_brown_02', 1, 2, { color: 0xa89a8a })
-    );
-    trunk.position.y = radius * 1.3;
-    trunk.rotation.z = (Math.random() - 0.5) * 0.09;
-    trunk.castShadow = hi; g.add(trunk);
+  // Static rock geometry is collected here and merged into one mesh per
+  // material once the world is built: dozens of boulders, two draw calls.
+  private rockStone: THREE.BufferGeometry[] = [];
+  private rockMoss: THREE.BufferGeometry[] = [];
 
-    // Crown of alpha-cutout foliage cards: reads as a volumetric leafy canopy
-    // from every angle (including first person), not as geometric solids.
-    const canopy = new THREE.Group();
-    const tint = new THREE.Color(accent).lerp(FOLIAGE_GREEN, 0.55).offsetHSL(0, -0.12, -0.06 + (Math.random() - 0.5) * 0.08);
-    const leafMat = new THREE.MeshStandardMaterial({
-      color: tint,
-      map: this.getLeafTexture(),
-      alphaTest: 0.45,
-      side: THREE.DoubleSide,
-      roughness: 0.95,
-    });
-    const cardGeo = new THREE.PlaneGeometry(radius * 2.5, radius * 2.0);
-    const cards = hi ? 9 : 6;
-    for (let i = 0; i < cards; i++) {
-      const card = new THREE.Mesh(cardGeo, leafMat);
-      const a = (i / cards) * Math.PI * 2 + Math.random() * 0.8;
-      card.position.set(
-        Math.cos(a) * radius * (0.25 + Math.random() * 0.45),
-        radius * (2.55 + Math.random() * 1.25),
-        Math.sin(a) * radius * (0.25 + Math.random() * 0.45)
-      );
-      card.rotation.set((Math.random() - 0.5) * 0.9, Math.random() * Math.PI, (Math.random() - 0.5) * 0.5);
-      // cards don't cast shadows (depth pass ignores alphaTest → ugly slabs)
-      canopy.add(card);
-    }
-    g.add(canopy); g.position.set(x, 0, y);
-    this.foliage.push({ mesh: canopy, sway: 0.04 + Math.random() * 0.03, phase: Math.random() * Math.PI * 2 });
-    return g;
-  }
-
-  private makeRock(x: number, y: number, radius: number, hi: boolean): THREE.Group {
+  private addRock(x: number, z: number, radius: number) {
     // Natural boulders: subdivided icosahedra displaced by noise + stone relief.
-    const g = new THREE.Group();
-    const stoneMat = this.photoMat('rock_boulder_dry', 1.5, 1.5, { color: 0xc2bcb2 });
-    const main = new THREE.Mesh(jitterGeometry(new THREE.IcosahedronGeometry(radius, 2), radius * 0.16), stoneMat);
-    main.scale.set(1, 0.74 + Math.random() * 0.3, 1);
-    main.position.y = radius * 0.45;
-    main.rotation.set(Math.random(), Math.random() * 3, Math.random());
-    main.castShadow = hi; main.receiveShadow = true; g.add(main);
-    const cap = new THREE.Mesh(
-      jitterGeometry(new THREE.IcosahedronGeometry(radius * 0.72, 1), radius * 0.08),
-      this.photoMat('leafy_grass', 0.6, 0.6, { color: 0x9aa37c })
-    );
-    cap.position.y = radius * 0.92; cap.scale.y = 0.38; g.add(cap);
+    const m = new THREE.Matrix4();
+    const put = (geo: THREE.BufferGeometry, px: number, py: number, pz: number, rot: THREE.Euler, sc: THREE.Vector3, list: THREE.BufferGeometry[]) => {
+      m.compose(new THREE.Vector3(x + px, py, z + pz), new THREE.Quaternion().setFromEuler(rot), sc);
+      geo.applyMatrix4(m);
+      list.push(geo);
+    };
+    put(jitterGeometry(new THREE.IcosahedronGeometry(radius, 2), radius * 0.16), 0, radius * 0.45, 0,
+      new THREE.Euler(Math.random(), Math.random() * 3, Math.random()), new THREE.Vector3(1, 0.74 + Math.random() * 0.3, 1), this.rockStone);
+    put(jitterGeometry(new THREE.IcosahedronGeometry(radius * 0.72, 1), radius * 0.08), 0, radius * 0.92, 0,
+      new THREE.Euler(0, Math.random() * 3, 0), new THREE.Vector3(1, 0.38, 1), this.rockMoss);
     const n = 2 + Math.floor(Math.random() * 2);
     for (let i = 0; i < n; i++) {
       const r2 = radius * (0.3 + Math.random() * 0.3);
       const a = Math.random() * Math.PI * 2, d = radius * (0.9 + Math.random() * 0.5);
-      const sr = new THREE.Mesh(jitterGeometry(new THREE.IcosahedronGeometry(r2, 1), r2 * 0.18), stoneMat);
-      sr.position.set(Math.cos(a) * d, r2 * 0.4, Math.sin(a) * d);
-      sr.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-      sr.castShadow = hi; g.add(sr);
+      put(jitterGeometry(new THREE.IcosahedronGeometry(r2, 1), r2 * 0.18), Math.cos(a) * d, r2 * 0.4, Math.sin(a) * d,
+        new THREE.Euler(Math.random() * 3, Math.random() * 3, Math.random() * 3), new THREE.Vector3(1, 1, 1), this.rockStone);
     }
-    g.position.set(x, 0, y);
-    return g;
+  }
+
+  private flushRocks(hi: boolean) {
+    const stone = this.rockStone.length ? mergeGeometries(this.rockStone) : null;
+    const moss = this.rockMoss.length ? mergeGeometries(this.rockMoss) : null;
+    this.rockStone.forEach((g) => g.dispose());
+    this.rockMoss.forEach((g) => g.dispose());
+    this.rockStone = []; this.rockMoss = [];
+    if (stone) {
+      const mesh = new THREE.Mesh(stone, this.photoMat('rock_boulder_dry', 1.5, 1.5, { color: 0xc2bcb2 }));
+      mesh.castShadow = hi; mesh.receiveShadow = true;
+      this.scene.add(mesh);
+    }
+    if (moss) {
+      const mesh = new THREE.Mesh(moss, this.photoMat('leafy_grass', 0.6, 0.6, { color: 0x9aa37c }));
+      mesh.receiveShadow = true;
+      this.scene.add(mesh);
+    }
   }
 
   /** Place a ruin: procedural fallback shown instantly, swapped for a textured
@@ -832,7 +780,6 @@ export class Game3D {
       this.scene.remove(fallback); disposeGroup(fallback);
       g.position.set(x, 0, y);
       g.rotation.y = Math.random() * Math.PI * 2;
-      g.userData.foliage = false;
       this.scene.add(g);
     });
   }
@@ -877,7 +824,7 @@ export class Game3D {
     // grass tuft cards (alpha cutout) instead of geometric spikes
     const blade = new THREE.PlaneGeometry(16, 15);
     blade.translate(0, 7.5, 0);
-    const count = this.quality === 'high' ? 5200 : 1400;
+    const count = this.quality === 'high' ? 3600 : 1400;
     const inst = new THREE.InstancedMesh(blade, new THREE.MeshStandardMaterial({
       map: this.getGrassTexture(), alphaTest: 0.4, side: THREE.DoubleSide, roughness: 1,
     }), count);
@@ -1980,6 +1927,11 @@ export class Game3D {
     else if (code === 'KeyB') this.toggleBuildMenu();
     else if (code === 'KeyV') this.toggleCamera();
     else if (code === 'KeyG') this.selectAllUnits();
+    else if (code === 'F3') {
+      this.perfShown = !this.perfShown;
+      const el = document.getElementById('perf3d');
+      if (el) el.style.display = this.perfShown ? 'block' : 'none';
+    }
     else if (code === 'Digit1') this.selectBuild('campfire');
     else if (code === 'Digit2') this.selectBuild('totem');
     else if (code === 'Digit3') this.selectBuild('wall');
@@ -2402,11 +2354,39 @@ export class Game3D {
     }
   }
 
-  private animateAmbient(time: number) {
-    for (const f of this.foliage) {
-      f.mesh.rotation.z = Math.sin(time * 0.8 + f.phase) * f.sway;
-      f.mesh.rotation.x = Math.cos(time * 0.6 + f.phase) * f.sway * 0.6;
+  /**
+   * Once a second: adapt the render resolution to keep frames under ~20 ms
+   * (and back up when there is headroom), and refresh the F3 overlay.
+   */
+  private trackPerformance(dt: number) {
+    this.perfFrames += 1;
+    this.perfAccum += dt;
+    if (this.perfAccum < 1) return;
+    this.perfMs = (this.perfAccum / this.perfFrames) * 1000;
+    const fps = this.perfFrames / this.perfAccum;
+    this.perfFrames = 0;
+    this.perfAccum = 0;
+    if (!document.hidden) {
+      let next = this.resScale;
+      if (this.perfMs > 20 && next > 0.6) next = Math.max(0.6, next - 0.1);
+      else if (this.perfMs < 13 && next < 1) next = Math.min(1, next + 0.05);
+      if (next !== this.resScale) {
+        this.resScale = next;
+        const base = Math.min(window.devicePixelRatio, this.quality === 'high' ? 1.5 : 1.15);
+        this.renderer.setPixelRatio(base * next);
+        this.composer?.setPixelRatio(Math.min(window.devicePixelRatio, 1.25) * next);
+        this.handleResize();
+      }
     }
+    if (this.perfShown) {
+      const el = document.getElementById('perf3d');
+      const info = this.renderer.info.render;
+      if (el) el.textContent = `${fps.toFixed(0)} FPS · ${this.perfMs.toFixed(1)} ms · ${info.calls} draws · ${(info.triangles / 1000).toFixed(0)}k tris · res ${(this.resScale * 100).toFixed(0)}%`;
+    }
+  }
+
+  private animateAmbient(time: number) {
+    treeWind.value = time;
     for (const w of this.waterMeshes) {
       w.position.y = 1.2 + Math.sin(time * 1.4 + w.position.x * 0.01) * 1.1;
       (w.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.4 + Math.sin(time * 2 + w.position.z * 0.01) * 0.2;
@@ -2460,8 +2440,10 @@ export class Game3D {
       e.group.visible = en.isAlive;
       e.serverAnim = en.animState;
       if (e.label) {
-        e.label.sprite.visible = en.isAlive;
-        this.drawLabel(e.label, e.name ?? 'Enemy', clamp(en.hp / en.maxHp, 0, 1), '#ffd2d2');
+        // name plates only for nearby or wounded foes (each plate is a draw call)
+        const near = Math.hypot(en.x - this.camTarget.x, en.y - this.camTarget.z) < 650;
+        e.label.sprite.visible = en.isAlive && (near || en.hp < en.maxHp);
+        if (e.label.sprite.visible) this.drawLabel(e.label, e.name ?? 'Enemy', clamp(en.hp / en.maxHp, 0, 1), '#ffd2d2');
       }
     });
     state.units?.forEach((u, id) => {
@@ -2470,8 +2452,8 @@ export class Game3D {
       e.target.set(u.x, 0, u.y);
       e.group.visible = u.isAlive;
       if (e.label) {
-        e.label.sprite.visible = u.isAlive;
-        this.drawLabel(e.label, e.name ?? 'Guardia', clamp(u.hp / u.maxHp, 0, 1), u.ownerId === this.localId ? '#ffe6a8' : '#b8d7ff');
+        e.label.sprite.visible = u.isAlive && (u.hp < u.maxHp || this.selectedUnits.has(id));
+        if (e.label.sprite.visible) this.drawLabel(e.label, e.name ?? 'Guardia', clamp(u.hp / u.maxHp, 0, 1), u.ownerId === this.localId ? '#ffe6a8' : '#b8d7ff');
       }
     });
 
@@ -2643,7 +2625,18 @@ export class Game3D {
     this.updateBursts(dt);
     this.animateAmbient(time);
     this.updateHUD();
+    // count every pass of the frame, not just the last one
+    this.forest?.cull(this.camera.position.x, this.camera.position.z, this.quality === 'high' ? 2600 : 1800);
+    // performance tier: refresh the shadow map every other frame
+    if (this.quality === 'low') {
+      this.renderer.shadowMap.autoUpdate = false;
+      this.shadowFrame = (this.shadowFrame + 1) % 2;
+      if (this.shadowFrame === 0) this.renderer.shadowMap.needsUpdate = true;
+    }
+    this.renderer.info.autoReset = false;
+    this.renderer.info.reset();
     if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera);
+    this.trackPerformance(dt);
   };
 
   private updateInteraction(me: Entity | undefined) {
@@ -2773,6 +2766,8 @@ export class Game3D {
           width:7px;height:7px;border:2px solid rgba(255,230,170,.95);border-radius:50%;pointer-events:none;z-index:3;
           box-shadow:0 0 6px rgba(0,0,0,.9),inset 0 0 3px rgba(0,0,0,.6)}
         #game-hud3d #cross3d.hit{animation:hit3d .22s ease-out}
+        #game-hud3d #perf3d{position:absolute;display:none;top:calc(env(safe-area-inset-top,0px) + 44px);left:50%;transform:translateX(-50%);
+          font:11px/1.4 ui-monospace,Consolas,monospace;color:#cfe8d0;background:rgba(0,0,0,.6);padding:3px 8px;border-radius:4px;z-index:5}
         #game-hud3d #selbox3d{position:fixed;display:none;border:1px solid rgba(141,255,166,.9);background:rgba(141,255,166,.08);pointer-events:none;z-index:4}
         #game-hud3d #armyhint3d{position:absolute;display:none;bottom:calc(env(safe-area-inset-bottom,0px) + 86px);left:50%;transform:translateX(-50%);
           font-family:'Cinzel',Georgia,serif;font-size:12px;letter-spacing:1px;color:#d9ffe1;background:rgba(8,14,10,.78);
@@ -2905,7 +2900,7 @@ export class Game3D {
       </div>
       <div id="mcode3d">⚑ ——</div>
       <div id="dmgvig3d"></div><div id="flash3d"></div>
-      <div id="selbox3d"></div><div id="armyhint3d"></div>
+      <div id="selbox3d"></div><div id="armyhint3d"></div><div id="perf3d"></div>
       <div id="cross3d"></div>
       <div id="starthint3d"></div>
       <div id="charpanel3d"><div class="card" id="charcard3d"></div></div>
@@ -2925,6 +2920,7 @@ export class Game3D {
           <button class="primary" id="installpwa3d">Instalar como app</button>
           <button id="soundbtn3d">🔊 Sonido (M)</button>
           <button id="fullscreen3d">Pantalla completa</button>
+          <button id="quality3d">Calidad gráfica: ${this.quality === 'high' ? 'Alta' : 'Rendimiento'}</button>
           <button id="closeSettings3d">Volver al juego</button>
           <button class="danger" id="leaveGame3d">Salir al lobby</button>
         </div>
@@ -2979,6 +2975,11 @@ export class Game3D {
     document.getElementById('closeSettings3d')!.addEventListener('click', () => this.closeSettings());
     document.getElementById('leaveGame3d')!.addEventListener('click', () => this.leaveToLobby());
     document.getElementById('installpwa3d')!.addEventListener('click', () => void this.installPWA());
+    document.getElementById('quality3d')!.addEventListener('click', (ev) => {
+      const next = this.quality === 'high' ? 'low' : 'high';
+      try { localStorage.setItem('fmr_quality', next); } catch { /* private mode */ }
+      (ev.currentTarget as HTMLButtonElement).textContent = 'Calidad gráfica: ' + (next === 'high' ? 'Alta' : 'Rendimiento') + ' · en la próxima partida';
+    });
     document.getElementById('soundbtn3d')?.addEventListener('click', () => {
       this.audio.ensure();
       const m = this.audio.toggleMute();
@@ -3435,6 +3436,8 @@ export class Game3D {
     this.bursts.length = 0;
     this.glowTex?.dispose();
     this.texStone?.dispose();
+    this.forest?.dispose();
+    this.photoCache.forEach((t) => t.dispose());
     if (this.fireflies) disposeGroup(this.fireflies);
     this.audio.dispose();
     this.composer?.dispose();

@@ -1,14 +1,13 @@
 import Phaser from 'phaser';
 import { t, setLocale, getLocale } from '../../i18n/index.js';
 import { clearSession, loadSession } from '../../auth/sessionStore.js';
-import { HeroStage } from '../../ui/heroStage.js';
 
 function escapeHtml(v: string): string {
   return v.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
 }
 
 export class MainMenuScene extends Phaser.Scene {
-  private stage: HeroStage | null = null;
+
 
   constructor() {
     super({ key: 'MainMenuScene' });
@@ -17,9 +16,6 @@ export class MainMenuScene extends Phaser.Scene {
   create() {
     const overlay = document.getElementById('ui-overlay')!;
     overlay.innerHTML = '';
-    this.stage?.dispose();
-    this.stage = null;
-    this.events.once('shutdown', () => { this.stage?.dispose(); this.stage = null; });
     try {
       window.history.replaceState({ fmrScene: 'main-menu' }, '', window.location.href);
     } catch {
@@ -32,7 +28,8 @@ export class MainMenuScene extends Phaser.Scene {
       <style>
         #main-menu{position:absolute;inset:0;overflow:hidden;background:#06080b;color:#e9e2d4;
           font-family:'Cormorant Garamond','Cinzel',Georgia,serif}
-        #main-menu .stage3d{position:absolute;inset:0}
+        #main-menu .stage3d{position:absolute;inset:0;background:radial-gradient(ellipse at 70% 40%,#30393a,#0c1012 75%)}
+        #main-menu .stage3d::after{content:"";position:absolute;top:0;left:70%;height:100%;aspect-ratio:467/768;transform:translateX(-50%);background:url('/heroes/berserker.webp') center/cover no-repeat;mask-image:linear-gradient(90deg,transparent,#000 17%,#000 72%,transparent 90%)}
         #main-menu .shade{position:absolute;inset:0;pointer-events:none;background:
           linear-gradient(90deg,rgba(5,7,10,.92) 0%,rgba(5,7,10,.72) 30%,rgba(5,7,10,0) 62%),
           linear-gradient(0deg,rgba(5,7,10,.9) 0%,rgba(5,7,10,0) 30%),
@@ -83,12 +80,11 @@ export class MainMenuScene extends Phaser.Scene {
           <button class="${getLocale() === 'en' ? 'active' : ''}" id="btn-locale-en">EN</button>
         </div>
         <div class="col">
-          <div class="eyebrow">${getLocale() === 'es' ? 'Supervivencia · Reino · Asedio' : 'Survival · Kingdom · Siege'}</div>
           <h1>Feral Myth<small>Realms</small></h1>
           <div class="rule"></div>
-          <p class="tag">${t('menu_subtitle')}</p>
           <nav>
-            <button class="primary" id="btn-guest">${session ? (getLocale() === 'es' ? 'Continuar' : 'Continue') : t('btn_play_guest')}</button>
+            <button class="primary" id="btn-expedition">${getLocale() === 'es' ? 'Arcade y campaña' : 'Arcade & campaign'}</button>
+            <button id="btn-guest">${getLocale() === 'es' ? 'Multijugador' : 'Multiplayer'}</button>
             ${session?.mode === 'guest' ? `<button id="btn-change-guest">${getLocale() === 'es' ? 'Cambiar invitado' : 'Change guest'}</button>` : ''}
             <button id="btn-login">${t('btn_login')} / ${t('btn_register')}</button>
             ${session?.mode === 'registered' ? `<button class="quiet" id="btn-logout">${t('btn_logout')}</button>` : ''}
@@ -97,15 +93,15 @@ export class MainMenuScene extends Phaser.Scene {
             ? `${t('auth_logged_as')} <b>${escapeHtml(session.displayName ?? session.alias)}</b>`
             : `${t('auth_guest_as')} <b>${escapeHtml(session.alias)}</b>`}</div>` : ''}
         </div>
-        <span class="version">v0.2</span>
+
       </div>
     `;
 
-    const stageHost = document.getElementById('menu-stage');
-    if (stageHost) {
-      const wide = window.innerWidth / Math.max(1, window.innerHeight) > 1.1;
-      this.stage = new HeroStage(stageHost, { classKey: session?.classKey ?? 'wolf_guardian', heroX: wide ? 52 : 0 });
-    }
+    document.getElementById('btn-expedition')?.addEventListener('click', async () => {
+      const { expeditionMenu } = await import('../../campaign/expedition.js');
+      this.game.loop.sleep();
+      expeditionMenu(overlay, () => {this.game.loop.wake();this.scene.restart();});
+    });
 
     document.getElementById('btn-locale-es')?.addEventListener('click', () => { setLocale('es'); this.scene.restart(); });
     document.getElementById('btn-locale-en')?.addEventListener('click', () => { setLocale('en'); this.scene.restart(); });
