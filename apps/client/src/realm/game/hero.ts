@@ -36,7 +36,7 @@ export class Hero extends Unit {
 
   // ---- frame ------------------------------------------------------------------------------------
   update(dt: number, real: number) {
-    const g = this.g, I = g.input; if (!this.tick(dt)) return;
+    const g = this.g; if (!this.tick(dt)) return;
     for (let i = 0; i < 3; i++) this.cds[i] = Math.max(0, this.cds[i] - dt); this.throwT -= dt; this.comboT -= dt; this.riposte -= dt; this.focus -= dt; this.cry -= dt; this.thirst -= dt; this.phoenix -= dt; this.horseCall -= dt; this.queued -= dt; this.blockT += dt; this.drink -= dt; this.dodge = Math.max(0, this.dodge - dt);
     if (this.ult > 0) { this.ult -= dt; const k = this.ult > 0 ? 1.16 : 1; if (this.fig) this.fig.scale += (k - this.fig.scale) * Math.min(1, dt * 5); if (Math.random() < dt * 26) g.fx.emit(2, this.x, this.y + 1, this.z, { v: 0.5, up: 1.4, s: 0.07, life: 0.7, c: this.glowC(), r: 0.5 }); g.fx.lamps.push({ x: this.x, y: this.y + 1.4, z: this.z, r: 9, c: this.glowC().map((v) => v * 2.6) as [number, number, number] }); if (this.ult <= 0) { this.fig!.scale = 1; } }
     if ((this.rest -= dt) <= 0) this.stamina = Math.min(this.maxStamina, this.stamina + 30 * dt); if (this.drink > 0) this.hp = Math.min(this.max, this.hp + (this.max * 0.5 * dt) / 1.4);

@@ -1,141 +1,61 @@
 # Feral Myth: Realms
 
-Vertical slice web/PWA multijugador con cliente Vite, Phaser como shell de escenas, render de gameplay en Three.js y servidor Node.js + Colyseus.
+Rol de acción y conquista en una isla de 3 × 3 km, a escala real, que se juega en el navegador.
 
-El objetivo actual no es un RPG completo: es una base jugable local con modo guest, sala Colyseus real, dos jugadores sincronizados, movimiento, enemigos y ataque basico server-side.
+**Jugar:** https://feral-myth-realms.pages.dev
 
-## Estado verificado
+![Corona de Ceniza desde el menú](docs/img/menu.jpg)
 
-- `npm install` funciona.
-- `npm run typecheck` pasa.
-- `npm run lint` pasa.
-- `npm run test` pasa, con tests en `packages/shared` y `apps/server`.
-- `npm run build` pasa en una terminal normal. En el sandbox de Codex/Vite puede fallar con `Access is denied`.
-- `npm run dev` levanta cliente en `http://localhost:5173` y servidor en `http://localhost:2567`.
-- Multiplayer real verificado con dos clientes Colyseus: misma room, dos jugadores, movimiento sincronizado y dano a enemigo.
+Desembarcas con una espada y un caballo. Liberas la isla aldea a aldea, levantas edificios, reclutas un ejército y asaltas el castillo del Rey de Ceniza.
 
-## Stack
+- **Tres héroes:** Guardián, Berserker y Arcanista, en tercera o primera persona.
+- **Botín y talentos:** cinco rarezas, cuatro ranuras de equipo y ocho talentos.
+- **Conquista:** nueve lugares, seis edificios, tres tipos de tropa y vista de mando desde el aire.
+- **Isla viva:** día y noche, asaltos por los caminos, un coloso dormido y un asedio final.
+- **Carga ligera:** menos de 1 MB en la primera visita. Después funciona sin conexión.
 
-| Capa | Tecnologia |
-|---|---|
-| Cliente | Vite, TypeScript, Phaser 3, Three.js |
-| Servidor | Node.js, Colyseus |
-| Compartido | TypeScript workspace `@fmr/shared` |
-| Auth/DB | Supabase opcional |
-| Tests | Vitest |
-| PWA | `vite-plugin-pwa` |
+![Playa del Desembarco](docs/img/playa.jpg)
 
-Nota tecnica: el repo conserva Phaser 3 para el ciclo de escenas, pero la escena de juego actual oculta el canvas de Phaser y delega el render en `apps/client/src/game3d/Game3D.ts`.
+## Empezar
 
-## Requisitos
-
-- Node.js 18 o superior.
-- npm con soporte de workspaces.
-- Supabase es opcional. El modo guest funciona sin variables de Supabase.
-
-En PowerShell de Windows, si `npm` falla por execution policy, usa `npm.cmd`.
-
-## Instalacion
+Hace falta Node.js 20 o posterior (22 para `npm run smoke`) y un navegador con WebGL 2.
 
 ```bash
 npm install
-```
-
-Puedes copiar `.env.example` a `.env`, pero para jugar en guest local no hace falta configurar Supabase.
-
-## Variables
-
-Cliente:
-
-```env
-VITE_GAME_SERVER_URL=ws://localhost:2567
-VITE_SUPABASE_URL=
-VITE_SUPABASE_ANON_KEY=
-```
-
-Servidor:
-
-```env
-PORT=2567
-NODE_ENV=development
-CLIENT_ORIGIN=http://localhost:5173
-SUPABASE_URL=
-SUPABASE_ANON_KEY=
-SUPABASE_SERVICE_ROLE_KEY=
-```
-
-`SUPABASE_SERVICE_ROLE_KEY` solo pertenece al servidor. No debe exponerse en el cliente.
-
-## Comandos
-
-```bash
 npm run dev
-npm run typecheck
-npm run lint
-npm run test
-npm run build
 ```
 
-Puertos por defecto:
+El juego se abre en http://localhost:5173.
 
-- Cliente: `http://localhost:5173`
-- Servidor: `http://localhost:2567`
-- Healthcheck: `http://localhost:2567/health`
-- Monitor Colyseus dev: `http://localhost:2567/colyseus`
+| Orden | Qué hace |
+|---|---|
+| `npm run dev` | Arranca el juego en local |
+| `npm run typecheck` | Comprueba los tipos |
+| `npm run lint` | Revisa el estilo del código |
+| `npm test` | Pasa las pruebas de `packages/shared` y `apps/server` |
+| `npm run build:client` | Compila en `apps/client/dist` |
+| `npm run smoke` | Juega la versión compilada en un Chrome limpio e informa |
+| `npm run deploy` | Compila y publica |
 
-## Como jugar en guest
+## Documentación
 
-1. Ejecuta `npm run dev`.
-2. Abre `http://localhost:5173`.
-3. Pulsa `Jugar como invitado`.
-4. Escribe un alias.
-5. Elige una clase.
-6. Crea o entra a una sala realm.
+| Documento | Contenido |
+|---|---|
+| [El juego](docs/JUEGO.md) | Controles, héroes, lugares, economía y enemigos |
+| [Arquitectura](docs/ARQUITECTURA.md) | Cómo se genera la isla, cómo se dibuja y dónde está cada cosa |
+| [Desarrollo](docs/DESARROLLO.md) | Pruebas, medición, recetas para ampliar y problemas frecuentes |
+| [Recursos](docs/RECURSOS.md) | Origen y licencia de modelos, texturas y tipografías |
+| [Despliegue](docs/DESPLIEGUE.md) | Publicar, comprobar y volver atrás |
 
-## Probar dos jugadores
+## Estructura
 
-1. Abre una pestana en `http://localhost:5173`.
-2. Entra como guest con alias `Jugador1`.
-3. Elige clase y crea/entra en sala realm.
-4. Abre una segunda pestana o navegador.
-5. Entra como guest con alias `Jugador2`.
-6. Usa `Unirse a sala cooperativa`.
-7. Mueve un jugador con WASD o flechas.
-8. Verifica que el otro cliente ve el movimiento.
-9. Usa `J` o click para atacar. Si estas cerca de un enemigo, el servidor aplica dano y hay feedback visual.
+```
+apps/client/
+  index.html            menú y arranque
+  src/realm/            el juego
+  public/realm/         personajes y texturas empaquetados
+  tools/                generadores de recursos y comprobación automática
+docs/                   documentación
+```
 
-## Que funciona ahora (vertical slice de exploracion)
-
-Bucle jugable: **explora → recolecta → derrota criaturas → construye → progresa**.
-
-- Guest mode con `guestId` persistente en `localStorage` y seleccion de clase.
-- Room Colyseus `realm` real: join/leave, estado compartido, multijugador sincronizado.
-- **Mundo amplio 4000×3000** con 4 biomas (Bosque Esmeralda, Ruinas Obsidiana,
-  Marismas Lunaresa, Hondonada Sumida) + Santuario central de aparicion.
-- **Obstaculos con colision real** server-side (arboles/rocas/ruinas bloquean; agua ralentiza),
-  con deslizamiento por ejes. Datos en `@fmr/shared` (`world/`), compartidos por cliente y servidor.
-- **Recursos recolectables** (Esencia, Madera, Piedra, Fragmento runico): nodos sincronizados,
-  recoleccion server-authoritative (`F` o boton tactil), respawn, inventario en HUD.
-- **Construccion**: Hoguera (cura aliados cercanos) y Totem (revela zona). Validacion de coste y
-  posicion en servidor; estructuras sincronizadas entre jugadores.
-- **Enemigos con identidad** (Wisp, Bramble Beast, Rune Imp) con nombre, barra de vida,
-  forma/color/animacion propios y recompensa de XP por tipo.
-- **Objetivos** (questline de onboarding) y **progresion**: XP por recolectar/matar/construir,
-  subida de nivel con mejora de stats.
-- **HUD**: HP/EN/XP, recursos, objetivos, nombre de zona, **minimapa**, jugadores conectados,
-  navegacion contextual ("Volver al campamento").
-- Render 3D (Three.js, renderer Canvas-compatible) con iluminacion, sombras y camara isometrica.
-- Assets de concept art localizados y documentados (`docs/ASSETS.md`, `assetManifest.ts`).
-- PWA genera manifest y service worker en build.
-
-## Limitaciones conocidas
-
-- El gameplay renderiza con Three.js, no con sprites Phaser puros.
-- Los assets son procedurales/placeholders.
-- Tests de salas completas `RealmRoom` y `DuelRoom` aun no existen.
-- Supabase esta preparado, pero el slice local validado usa guest mode.
-- El ataque basico valida distancia, no arco/direccion exacta.
-- El bundle cliente es grande por Three.js/Phaser; Vite avisa de chunk superior a 500 kB.
-- La verificacion visual con navegador integrado de Codex fallo por el runtime del entorno; el multiplayer se verifico con clientes Colyseus Node.
-
-Mas detalle en `docs/CODEX_AUDIT.md`, `docs/TESTING.md`, `docs/TROUBLESHOOTING.md` y `docs/ROADMAP.md`.
+El resto (`apps/server`, `packages/shared`, `supabase`, `apps/client/public-clasico` y las demás carpetas de `apps/client/src`) pertenece al juego en línea anterior. Se arranca con `npm run dev:clasico` y está descrito en [docs/clasico](docs/clasico/README.md).

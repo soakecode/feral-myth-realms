@@ -72,7 +72,7 @@ if (!isMainThread) {
   });
 
   // ---- skeleton and clips from the CC0 KayKit rig -----------------------------
-  const glb = readFileSync(here('../public/models/Knight.glb')), jl = glb.readUInt32LE(12), J = JSON.parse(glb.slice(20, 20 + jl)), bin = glb.slice(28 + jl);
+  const glb = readFileSync(here('../public-clasico/models/Knight.glb')), jl = glb.readUInt32LE(12), J = JSON.parse(glb.slice(20, 20 + jl)), bin = glb.slice(28 + jl);
   const acc = (i) => { const a = J.accessors[i], v = J.bufferViews[a.bufferView], n = { SCALAR: 1, VEC3: 3, VEC4: 4 }[a.type], o = (v.byteOffset ?? 0) + (a.byteOffset ?? 0); return new Float32Array(bin.buffer.slice(bin.byteOffset + o, bin.byteOffset + o + a.count * n * 4)); };
   const byName = Object.fromEntries(J.nodes.map((n, i) => [n.name, i]));
   const src = (b) => (/[LR]$/.test(b) ? b.slice(0, -1).replace('slot', 'handslot') + '.' + b.slice(-1).toLowerCase() : b);

@@ -31,14 +31,14 @@ h1{font:700 clamp(46px,8.2vw,116px)/.92 Cinzel,Georgia,serif;letter-spacing:-.01
 h1 small{display:block;font-size:.36em;letter-spacing:.02em;color:#e9c27a;margin-top:.24em}
 .lead{max-width:34ch;font-size:clamp(17px,1.5vw,21px);margin:20px 0 30px;text-wrap:pretty;text-shadow:0 1px 8px rgba(0,0,0,.6)}
 button{font:700 19px/1.15 'Alegreya Sans','Segoe UI',sans-serif;color:#f3ecdd;background:rgba(24,18,14,.74);border:0;border-radius:8px;padding:15px 24px;cursor:pointer;box-shadow:inset 0 0 0 1.5px rgba(233,194,122,.4);text-align:left;transition:background .15s,transform .1s}button:hover{background:rgba(66,49,34,.88)}button:active{transform:scale(.985)}button:focus-visible,a:focus-visible{outline:2.5px solid #ffe2a0;outline-offset:3px}button.go{background:#e9c27a;color:#22170a;box-shadow:none}button.go:hover{background:#f8d995}button span{display:block;font-size:14.5px;font-weight:500;opacity:.8;margin-top:2px}
-.acts{display:flex;gap:12px;flex-wrap:wrap;align-items:stretch}a{color:#dccfb4;font-size:16px;text-underline-offset:4px;text-decoration-color:rgba(233,194,122,.5)}.foot{margin-top:26px;text-shadow:0 1px 5px #000}
+.acts{display:flex;gap:12px;flex-wrap:wrap;align-items:stretch}a{color:#dccfb4;font-size:16px;text-underline-offset:4px;text-decoration-color:rgba(233,194,122,.5)}
 #pick{display:none;width:min(470px,100%)}.pick #home{display:none}.pick #pick{display:block}.pick #menu{justify-content:center;background:linear-gradient(90deg,rgba(12,9,7,.8),rgba(12,9,7,.4) 40%,transparent 60%)}#pick h2{font:600 34px/1.1 Cinzel,Georgia,serif;color:#f7e6c4}
 .who{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:18px 0}.who button{padding:13px 8px;text-align:center;font-size:17.5px}.who [aria-pressed=true]{background:#e9c27a;color:#22170a}
 .info{min-height:236px}.info h3{font:600 21px/1.2 'Alegreya Sans',sans-serif;color:#e9c27a}.info dl{margin-top:12px;display:grid;gap:9px}.info dt{font-weight:800}.info dd{margin:0;color:#dcd1bc;line-height:1.3}
 #load{height:4px;width:min(330px,60vw);background:rgba(255,235,200,.2);margin-top:22px;overflow:hidden;transition:opacity .6s}#load i{display:block;height:100%;background:#e9c27a;transform:scaleX(0);transform-origin:left;transition:transform .35s}.live #load{opacity:0}.wait #load{opacity:1}.wait button{opacity:.65;pointer-events:none}
 #fail{margin-top:16px;max-width:44ch;background:rgba(90,22,14,.85);padding:12px 16px;border-radius:8px}[hidden]{display:none!important}
 @media(orientation:portrait){.pick #menu{justify-content:flex-end;background:linear-gradient(transparent 26%,rgba(12,9,7,.88) 52%)}.info{min-height:190px}}
-@media(max-height:560px){h1{font-size:44px}.lead{margin:10px 0 14px}.foot{margin-top:12px}.pick #menu{overflow:auto;justify-content:flex-start;padding-top:14px;padding-bottom:14px}#pick h2{font-size:26px}.info{min-height:0}.info dl{margin-top:6px;gap:3px}.info dd{line-height:1.2}#pick .acts{margin-top:12px}}
+@media(max-height:560px){h1{font-size:44px}.lead{margin:10px 0 14px}.pick #menu{overflow:auto;justify-content:flex-start;padding-top:14px;padding-bottom:14px}#pick h2{font-size:26px}.info{min-height:0}.info dl{margin-top:6px;gap:3px}.info dd{line-height:1.2}#pick .acts{margin-top:12px}}
 @media(prefers-reduced-motion:reduce){*{transition-duration:.01ms!important}}
 </style>
 </head>
@@ -50,7 +50,6 @@ button{font:700 19px/1.15 'Alegreya Sans','Segoe UI',sans-serif;color:#f3ecdd;ba
     <h1>Feral Myth<small>Realms</small></h1>
     <p class="lead">Desembarca con una espada y un caballo. Libera la isla aldea a aldea, reúne un ejército y toma la Corona de Ceniza.</p>
     <div class="acts"><button id="cont" class="go" hidden>Continuar<span></span></button><button id="new" class="go">Nueva partida</button></div>
-    <p class="foot"><a href="/clasico">Jugar en línea con otras personas</a></p>
   </div>
   <div id="pick">
     <h2>Elige a tu héroe</h2>

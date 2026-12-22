@@ -42,10 +42,8 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Only the island game is kept offline. The online game (clasico.html,
-        // built by vite.clasico.config.ts) loads its files on demand.
+        // Everything the game needs, so that later visits work offline.
         globPatterns: ['index.html', 'assets/*.{js,css}', 'realm/*'],
-        navigateFallbackDenylist: [/^\/clasico/],
         maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
         runtimeCaching: [
           {

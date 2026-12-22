@@ -1,4 +1,4 @@
-import type { CastData, CastRenderer, Clip, Tint } from './cast.js';
+import type { CastRenderer, Clip, Tint } from './cast.js';
 
 const mulQ = (o: Float32Array, i: number, ax: number, ay: number, az: number, aw: number, bx: number, by: number, bz: number, bw: number) => {
   o[i] = ax * bw + aw * bx + ay * bz - az * by;

@@ -13,6 +13,7 @@ coverage/
 .nyc_output/
 *.tsbuildinfo
 apps/client/dist/
+apps/client/dist-clasico/
 apps/server/dist/
 packages/shared/dist/
 

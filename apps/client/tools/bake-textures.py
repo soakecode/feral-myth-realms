@@ -2,7 +2,7 @@
 # two small atlases: colour, and height as luma. Normals are derived on the GPU.
 import numpy as np, os, sys
 from PIL import Image, ImageFilter
-here = os.path.dirname(os.path.abspath(__file__)); T = here + '/../public/textures/'; OUT = here + '/../public/realm/'
+here = os.path.dirname(os.path.abspath(__file__)); T = here + '/../public-clasico/textures/'; OUT = here + '/../public/realm/'
 S = 512; rng = np.random.default_rng(7)
 def load(n): return np.asarray(Image.open(T + n + '_diff.webp').convert('RGB').resize((S, S), Image.LANCZOS)).astype(np.float32) / 255
 def height(n):
