@@ -51,7 +51,7 @@ Al terminar, la isla sigue abierta.
 
 **Ajustes de sonido:** volumen general, de efectos, de música y de voces. Las voces pueden ser *Naturales*, las que trae el dispositivo en español, o *Sintéticas*, las de la isla; también se puede jugar solo con texto.
 
-**Ajustes de imagen:** calidad Automática, Ligera, Media, Alta o Cinemática, sacudida de cámara, desenfoque de lente y cámara de cine en los momentos clave. Cualquier acción interrumpe una escena.
+**Ajustes de imagen:** calidad Automática, Ligera, Media, Alta o Cinemática, sacudida de cámara, desenfoque de lente, cámara de cine en los momentos clave y destellos de los rayos, que se pueden atenuar. Cualquier acción interrumpe una escena.
 
 **Al construir:** `1` a `8` elige la pieza, la rueda la gira, el clic izquierdo la coloca y el derecho la desmonta.
 
@@ -69,6 +69,23 @@ Al terminar, la isla sigue abierta.
 | Cámara | `W A S D`, los bordes de la pantalla o las flechas; la rueda cambia la altura; `Q` y `E` giran |
 
 La barra inferior tiene un botón para cada orden.
+
+**Mando** (distribución estándar):
+
+| Botón | Acción |
+|---|---|
+| Palanca izquierda | Moverse; pulsada, correr |
+| Palanca derecha | Mirar; pulsada, agacharse o deslizarse |
+| `RT` / `LT` | Golpear o disparar / bloquear, apuntar o lanzar |
+| `A` / `B` | Saltar, trepar y planear / esquivar |
+| `X` | Usar, hablar, montar o recargar |
+| `Y` / `RB` | Acero o último foco / siguiente foco |
+| `LB` | Un toque lanza la Garra. Mantenido, con `A` `B` `X`, habilidades; con `Y`, Avatar |
+| Cruceta | Arriba, poción; abajo, caballo; izquierda, construir; derecha, vista de mando |
+| `LB` + cruceta | Arriba, cargar; abajo, conmigo; izquierda, recoger lo que se mira; derecha, gobernar |
+| Vista / Menú | Mapa (con `LB`, diario) / pausa (con `LB`, equipo y talentos) |
+
+En los menús, la cruceta o la palanca pasan de un botón a otro, `A` pulsa, `B` cierra y `LB` y `RB` cambian de panel. En la vista de mando, el puntero es el círculo del centro: `A` elige, y mantenido mientras se mueve la cámara elige a varios; `X` ordena. Los rótulos de la pantalla cambian según lo último que se haya usado. El navegador no deja sonar el juego hasta que se pulsa una tecla o se hace clic una vez.
 
 **Pantalla táctil:** palanca a la izquierda (empujada al borde, corre) y mirar arrastrando a la derecha, también desde el botón de disparo. La mira se queda fija al tocarla. La Garra, la recarga, el caballo, las tropas y la construcción muestran su botón cuando se pueden usar. En construcción se tocan las piezas de la barra. En la vista de mando, un toque elige y el siguiente ordena. La pausa explica cada icono. Se juega en horizontal.
 
@@ -229,10 +246,39 @@ Plazas = 4 + 2 por lugar propio + las de cuarteles y granjas.
 
 Saqueadores, escuderos, lanceros, arqueros, moles, chamanes, caballeros, lobos y capitanes, además del Coloso y el rey. Los golpes fuertes se anuncian con una marca roja en el suelo y rompen un bloqueo simple. Un enemigo no ataca solo porque haya sitio: rodean dos, tres o cuatro a la vez según el nivel del héroe.
 
+**En grupo:**
+
+- **El cuerno.** A partir del nivel 2, cuando un grupo de cuatro o más descubre al héroe, uno se aparta para tocar el cuerno. Va marcado con un haz dorado. Si llega a soplar tres segundos, vienen de dos a cuatro más; si cae antes, no viene nadie y da experiencia. Un golpe que lo aturda le obliga a empezar de nuevo.
+- **El miedo.** Cada baja asusta a quien la ve, y la de un capitán o un campeón, mucho más. Los que pierden el valor huyen unos segundos y luego vuelven. Los arqueros se rinden pronto al miedo; los caballeros, casi nunca.
+- **Los escudos.** Ante un foco, los escuderos y caballeros avanzan cubiertos desde lejos y los arqueros se colocan detrás. Un disparo a la cabeza pasa por encima del escudo.
+- **Contra la mira.** Quien no lleva escudo se acerca en zigzag mientras se le apunta. Algunos rodean por el costado y los lobos muerden y se apartan.
+
 **Asaltos.** Cada cuatro a seis minutos sale una partida hacia un lugar propio por los caminos, y se puede interceptar. Si nadie lo defiende, la Corona lo recupera.
+
+## El cielo
+
+El tiempo cambia cada pocas horas de la isla y se lee bajo el mapa, junto a la hora. En pantalla táctil se avisa al cambiar.
+
+| Tiempo | Qué cambia |
+|---|---|
+| **Despejado** y **nublado** | Nada en combate |
+| **Niebla**, al alba y al anochecer | Los enemigos ven a la mitad de distancia |
+| **Lluvia** | El fuego dura menos y el hielo, algo más. Las flechas se desvían. Con el suelo mojado, Aliento y Colmillo de Tormenta saltan a un enemigo más |
+| **Tormenta** | Lo mismo que la lluvia, y caen rayos |
+
+**Rayos.** El suelo chisporrotea y se marca un círculo segundo y medio antes. Buscan el hierro: si hay enemigos con casco o escudo cerca, suelen caerles a ellos. Hacen daño a todos los que estén dentro.
+
+El suelo tarda un par de minutos en secarse. Dormir o viajar hace correr también el tiempo.
+
+## Animales
+
+- **Ciervos.** Pastan en grupos en los claros. Oyen los pasos y los disparos; agachado se llega mucho más cerca. Cazarlos da oro y a veces una poción.
+- **Cuervos.** Se posan en los caminos. Si se espantan, los enemigos cercanos se ponen alerta y miran hacia allí.
+- **Gaviotas.** Vuelan sobre la costa.
+- **El ciervo blanco.** Aparece al alba o con niebla. Espera a quien lo sigue despacio y lleva hasta un cofre sin abrir. Atacarlo, o entrar en combate, lo hace desaparecer.
 
 ## Paso del tiempo
 
 Un día completo dura unos 20 minutos: 12 de luz y 7 de noche. Caer en combate cuesta un 10 % del oro y devuelve al héroe al lugar propio más cercano.
 
-La partida se guarda sola cada 12 segundos en el navegador, con la historia, los focos y las defensas. Hay una partida por navegador. Las partidas anteriores a la historia se abren en el acto que les corresponde por lo conquistado.
+La partida se guarda sola cada 12 segundos en el navegador, con la historia, los focos, las defensas y el tiempo que hace. Hay una partida por navegador. Las partidas anteriores a la historia se abren en el acto que les corresponde por lo conquistado.

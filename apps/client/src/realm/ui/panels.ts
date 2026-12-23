@@ -262,7 +262,8 @@ export class Gifts {
     beast.textContent = g.beast; name.append(icon(g.icon, 'g-icon'), el('span', '', g.name));
     words.append(beast, name, el('span', 'g-text', g.text));
     if (g.have > 0) words.append(el('small', 'g-have', `Ya tienes ${num(g.have)}`));
-    b.append(el('kbd', 'g-key', String(i + 1)), icon(BEAST[g.beast], 'g-emblem', 64), words);
+    const key = el('kbd', 'g-key', String(i + 1)); key.dataset.pad = '←↑→'[i];
+    b.append(key, icon(BEAST[g.beast], 'g-emblem', 64), words);
     b.addEventListener('click', () => this.choose(i));
     slot.append(b);
     return slot;

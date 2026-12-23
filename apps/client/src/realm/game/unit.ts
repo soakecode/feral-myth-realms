@@ -123,8 +123,8 @@ export class Unit {
     }
     this.stun = Math.max(0, this.stun - dt); this.invuln = Math.max(0, this.invuln - dt); this.poise = Math.max(0, this.poise - dt * 9);
     if (this.down > 0 && (this.down -= dt) <= 0) this.fig?.stopAction(0.3);
-    if (this.frozen > 0) { this.frozen -= dt; if (Math.random() < dt * 5) g.fx.emit(5, this.x, this.y + 1, this.z, { v: 0.3, s: 0.08, life: 0.6, c: [0.5, 0.8, 1], r: 0.4 }); }
-    if (this.burn > 0) { this.burn -= dt; g.hurt(this, this.burnDps * dt, this.lastFrom, { dot: true }); if (Math.random() < dt * 12) g.fx.emit(2, this.x, this.y + 1, this.z, { v: 0.5, up: 1.6, s: 0.12, life: 0.5, c: [1, 0.4, 0.06], r: 0.35 }); if (this.dead) return true; }
+    if (this.frozen > 0) { this.frozen -= dt * (1 - g.weather.soak * 0.3); if (Math.random() < dt * 5) g.fx.emit(5, this.x, this.y + 1, this.z, { v: 0.3, s: 0.08, life: 0.6, c: [0.5, 0.8, 1], r: 0.4 }); }
+    if (this.burn > 0) { this.burn -= dt * (1 + g.weather.soak * 1.5); g.hurt(this, this.burnDps * dt, this.lastFrom, { dot: true }); if (Math.random() < dt * 12) g.fx.emit(2, this.x, this.y + 1, this.z, { v: 0.5, up: 1.6, s: 0.12, life: 0.5, c: [1, 0.4, 0.06], r: 0.35 }); if (this.dead) return true; }
     if (!this.busy) this.strike(dt);
     return true;
   }
@@ -139,7 +139,7 @@ export class Unit {
 /** Soldiers and beasts driven by a small brain that thinks a few times a second. */
 export class Mob extends Unit {
   target: Unit | null = null; home: [number, number]; post = false; alert = 0; think = Math.random() * 0.3; cool = 0.6 + Math.random(); count = 0;
-  order: Order | null = null; place = ''; squad = 0; selected = false; slot = 0; orbit = Math.random() < 0.5 ? 1 : -1; orbitT = 0; path: Array<[number, number]> | null = null; pathI = 0; pathT = 0; wander = Math.random() * 6; flee = 0; token = false; stuck = 0; phase = 0; asleep = false; weak = 0; raid = false; /** Seconds left before it fades away unharmed. */ leave = 0; far = 0; /** Everyday clothes, what is worn over them to work, and which villager this is. */ garb: string[] | null = null; kit = ''; look = 0;
+  order: Order | null = null; place = ''; squad = 0; selected = false; slot = 0; orbit = Math.random() < 0.5 ? 1 : -1; orbitT = 0; path: Array<[number, number]> | null = null; pathI = 0; pathT = 0; wander = Math.random() * 6; flee = 0; /** Fear so far, and seconds left of running away. */ nerve = 0; rout = 0; token = false; stuck = 0; phase = 0; asleep = false; weak = 0; raid = false; /** Seconds left before it fades away unharmed. */ leave = 0; far = 0; /** Everyday clothes, what is worn over them to work, and which villager this is. */ garb: string[] | null = null; kit = ''; look = 0;
   constructor(g: Game, id: string, side: Side, x: number, z: number, y?: number, level = 1) {
     super(g, SPECS[id], side, x, z, y); this.home = [x, z]; this.level = level; const k = 1 + (level - 1) * 0.24; this.max = this.hp = Math.round(this.spec.hp * k); this.ward = this.wardMax = Math.round(this.max * (this.spec.ward ?? 0)); this.power = (1 + (level - 1) * 0.17) * (side === 1 ? 1.3 : 1); this.yaw = Math.random() * 6.28;
   }
@@ -147,11 +147,12 @@ export class Mob extends Unit {
 
   /** Loudness carries: friends nearby wake up too. */
   rouse(t: Unit | null, r = 25) {
-    if (this.asleep) this.asleep = false; this.alert = 14; if (t && !this.target) this.target = t;
+    if (this.asleep) this.asleep = false; const calm = this.alert <= 0; this.alert = 14; if (t && !this.target) this.target = t;
     if (r > 0) for (const m of this.g.mobs) if (m !== this && m.side === this.side && m.alive && m.alert <= 0 && m.distTo(this) < r) { m.alert = 12; m.target ??= t; m.asleep = false; }
+    if (calm && r > 0 && t && this.side === 1) this.g.tactics.alarm(this);
   }
   private scout() {
-    const g = this.g, wild = this.spec.sight * (this.alert > 0 ? 1.7 : g.engine.sky.isNight && this.side === 1 ? 0.62 : 1); let best: Unit | null = null, bs = 1e9;
+    const g = this.g, wild = this.spec.sight * (this.alert > 0 ? 1.7 : (g.engine.sky.isNight && this.side === 1 ? 0.62 : 1) * g.weather.sight); let best: Unit | null = null, bs = 1e9;
     for (const o of g.fighters) {
       if (!this.hostile(o)) continue; const d = this.distTo(o); let r = wild; if (o === g.hero && this.alert <= 0) r *= g.hero.stealth; if (d > r) continue;
       if (this.alert <= 0 && d > 5 && Math.abs(angle(this.yawTo(o) - this.yaw)) > 1.35 && d > r * 0.35) continue;
@@ -205,7 +206,7 @@ export class Mob extends Unit {
       if (t && sp.id !== 'peasant' && len(t.x - hx, t.z - hz) < leash + (sp.ranged ? 22 : 0) && (far < leash * 1.5 || this.distTo(t) < 4)) { this.fight(t, run, dt); return; }
       const hv = len(g.hero.vx, g.hero.vz); if (!this.go(hx, hz, far > 9 ? Math.max(run, Math.min(hv * 1.08, 14)) : far > 2.5 ? Math.max(2.4, Math.min(run, hv + 0.6)) : 1.5, dt, 0.9)) return; this.face = o.kind === 'hold' && o.yaw !== undefined ? o.yaw : g.hero.yaw; return;
     }
-    if (this.post) { if (t) this.fight(t, 0, dt); return; }
+    if (this.post) { if (t) this.fight(t, 0, dt); return; } if (this.side === 1 && g.tactics.lead(this, run, dt)) return;
     if (t && this.alert > 0) { const lost = this.raid ? 400 : 85; if (len(this.x - this.home[0], this.z - this.home[1]) > lost && this.distTo(t) > 12) { this.alert = 0; this.target = null; return; } this.fight(t, run, dt); return; }
     if (this.order?.kind === 'march') { const p = this.order.path[Math.min(this.order.i, this.order.path.length - 1)]; if (this.go(p[0], p[1], run * 0.72, dt, 3) && this.order.i < this.order.path.length - 1) this.order.i++; this.home = [this.x, this.z]; return; }
     // idle life: stroll around the post
@@ -216,6 +217,8 @@ export class Mob extends Unit {
 
   private fight(t: Unit, run: number, dt: number) {
     const g = this.g, sp = this.spec, d = this.distTo(t), gap = d - t.spec.r, a = this.yawTo(t); this.face = a; this.alert = Math.max(this.alert, 6);
+    // a focus pointed this way: shields go up, the rest stop running in a straight line
+    const foe = this.side === 1 && t === g.hero && !sp.boss, gun = foe && !!g.hero.arms.cur, hot = gun && g.hero.aiming > 0.5 && g.hero.aimUnit === this && gap > 4;
     // wounded rabble backs off
     if (!sp.boss && this.side === 1 && !this.elite && this.hp < this.max * 0.24 && this.flee < -9 && !this.post && Math.random() < 0.02) this.flee = 3;
     if (this.flee > 0 && d < 16) { this.wishX = -Math.sin(a) * run; this.wishZ = -Math.cos(a) * run; this.face = a + Math.PI; return; }
@@ -233,7 +236,7 @@ export class Mob extends Unit {
     }
     if (this.post) return;
     if (sp.ranged) {
-      if (gap < 7) { this.wishX = -Math.sin(a) * run * 0.75; this.wishZ = -Math.cos(a) * run * 0.75; } else if (!los || gap > 30) this.go(t.x, t.z, run, dt, 6); else { if (this.orbitT <= 0) { this.orbitT = 1.6 + Math.random() * 2; this.orbit = Math.random() < 0.4 ? 0 : Math.random() < 0.5 ? 1 : -1; } this.wishX = Math.cos(a) * this.orbit * 1.4; this.wishZ = -Math.sin(a) * this.orbit * 1.4; } return;
+      if (gap < 7) { this.wishX = -Math.sin(a) * run * 0.75; this.wishZ = -Math.cos(a) * run * 0.75; } else if (foe && los && !sp.boss && gap < 32 && this.cover(t, a, run, dt)) return; else if (!los || gap > 30) this.go(t.x, t.z, run, dt, 6); else { if (this.orbitT <= 0) { this.orbitT = 1.6 + Math.random() * 2; this.orbit = Math.random() < 0.4 ? 0 : Math.random() < 0.5 ? 1 : -1; } const v = hot ? run * 0.8 : 1.4; if (hot && !this.orbit) this.orbit = 1; this.wishX = Math.cos(a) * this.orbit * v; this.wishZ = -Math.sin(a) * this.orbit * v; } return;
     }
     const want = Math.max(...sp.swings.filter((s) => !s.kind).map((s) => s.reach + (s.aoe ?? 0) * 0.25)) * 0.8;
     // without a turn to strike, circle and look for the flank
@@ -241,8 +244,14 @@ export class Mob extends Unit {
       if (this.orbitT <= 0) { this.orbitT = 1.2 + Math.random() * 1.8; const back = angle(this.yawTo(t) + Math.PI - t.yaw); this.orbit = Math.random() < 0.75 ? (back > 0 ? -1 : 1) : -this.orbit; }
       const r = this.beast ? 4.6 : 3.4, pull = clamp(gap - r, -1, 1), v = this.beast ? 4.2 : 1.9; this.wishX = Math.cos(a) * this.orbit * v + Math.sin(a) * pull * v; this.wishZ = -Math.sin(a) * this.orbit * v + Math.cos(a) * pull * v; this.blocking = !!sp.shield; if (this.beast) this.face = Math.atan2(this.wishX, this.wishZ); return;
     }
-    if (gap > want) { if (gap > 6 || this.stuck > 0.3) this.go(t.x, t.z, run, dt, 0.4); else { this.wishX = Math.sin(a) * run * 0.8; this.wishZ = Math.cos(a) * run * 0.8; } if (len(this.vx, this.vz) < 0.5) this.stuck += dt; this.blocking = !!sp.shield && gap < 9 && gap > 2.5; } else if (this.cool > 0.45) { this.wishX = -Math.sin(a) * 0.9 + Math.cos(a) * this.orbit * 0.7; this.wishZ = -Math.cos(a) * 0.9 - Math.sin(a) * this.orbit * 0.7; this.blocking = !!sp.shield; }
+    // wolves bite and slip away before the answer comes
+    if (this.beast && foe && this.cool > 0.55 && gap < 5.5) { this.wishX = -Math.sin(a) * run * 0.6 + Math.cos(a) * this.orbit * run * 0.4; this.wishZ = -Math.cos(a) * run * 0.6 - Math.sin(a) * this.orbit * run * 0.4; this.face = Math.atan2(this.wishX, this.wishZ); return; }
+    if (gap > want) { const wall = gun && !!sp.shield && gap < 32, wing = foe && !wall && gap > 7 && this.id % 3 === 0 ? Math.min(8, gap * 0.5) * (this.id % 2 ? 1 : -1) : 0; if (wall) run *= 0.72; if (gap > 6 || this.stuck > 0.3) this.go(t.x + Math.cos(a) * wing, t.z - Math.sin(a) * wing, run, dt, 0.4); else { this.wishX = Math.sin(a) * run * 0.8; this.wishZ = Math.cos(a) * run * 0.8; } if (len(this.vx, this.vz) < 0.5) this.stuck += dt; this.blocking = !!sp.shield && gap < (wall ? 32 : 9) && gap > 2.5; if (hot && !sp.shield) this.weave(a, run); else if (wall) this.face = a; } else if (this.cool > 0.45) { this.wishX = -Math.sin(a) * 0.9 + Math.cos(a) * this.orbit * 0.7; this.wishZ = -Math.cos(a) * 0.9 - Math.sin(a) * this.orbit * 0.7; this.blocking = !!sp.shield; }
   }
+  /** Side to side while closing in, each at its own pace. */
+  private weave(a: number, run: number) { const s = Math.sin(this.g.time * (3.1 + (this.id % 5) * 0.32) + this.id * 2.1) > 0 ? 0.8 : -0.8, x = this.wishX * 0.7 + Math.cos(a) * s * run, z = this.wishZ * 0.7 - Math.sin(a) * s * run, l = run / Math.max(1, len(x, z)); this.wishX = x * l; this.wishZ = z * l; }
+  /** Bows and staffs look for a shield to stand behind. */
+  private cover(t: Unit, a: number, run: number, dt: number) { const w = this.g.tactics.wall(this, t); if (!w) return false; const b = w.yawTo(t), s = ((this.id % 3) - 1) * 1.3, x = w.x - Math.sin(b) * 3 + Math.cos(b) * s, z = w.z - Math.cos(b) * 3 - Math.sin(b) * s, d = len(x - this.x, z - this.z); if (d > 1.4) this.go(x, z, d > 5 ? run : run * 0.6, dt, 1); else this.wishX = this.wishZ = 0; this.face = a; return true; }
   private boss() { const k = this.hp / this.max; if (k < 0.66 && this.phase === 0) { this.phase = 1; this.power *= 1.15; this.g.phase(this, 1); } else if (k < 0.33 && this.phase === 1) { this.phase = 2; this.power *= 1.2; this.g.phase(this, 2); } }
   protected override pose(f: Figure, sp: number) { super.pose(f, sp); if (this.spec.ranged && this.alert > 0 && sp < 0.4 && f.parts.includes('bow')) f.play('2H_Ranged_Aiming', 0.25); }
 }

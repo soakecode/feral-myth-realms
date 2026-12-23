@@ -4,6 +4,7 @@ import { Forest, Scatter } from './gfx/flora.js';
 import { U } from './gfx/glsl.js';
 import { Grass } from './gfx/grass.js';
 import { Motes } from './gfx/motes.js';
+import { Rain } from './gfx/rain.js';
 import { Sky } from './gfx/sky.js';
 import { Terrain, uploadWorld, Water } from './gfx/terrain.js';
 import { SurfaceArrays, uploadPatterns } from './gfx/textures.js';
@@ -22,6 +23,7 @@ export class Engine {
   readonly scatter: Scatter;
   readonly cast: CastRenderer;
   readonly motes: Motes;
+  readonly rain: Rain;
   readonly arrays: SurfaceArrays;
   time = 0;
 
@@ -39,6 +41,7 @@ export class Engine {
     this.scatter = new Scatter(this.view, this.ground);
     this.cast = this.view.both(() => new CastRenderer(this.view, cast));
     this.motes = this.view.both(() => new Motes(this.view));
+    this.rain = new Rain(this.view);
   }
 
   /** Call after gameplay has moved the camera and pushed its figures. */
@@ -61,7 +64,7 @@ export class Engine {
       this.forest.update(cam);
       this.scatter.update(cam);
     }
-    this.adapt(dt); this.motes.update(dt, this.sky);
+    this.adapt(dt); this.motes.update(dt, this.sky); this.rain.update();
     this.view.render(dt);
   }
 }

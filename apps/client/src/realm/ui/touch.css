@@ -11,7 +11,7 @@
 #hud .touch nav{position:absolute;top:50px;left:50%;transform:translateX(-50%);display:flex;gap:7px}
 #hud .touch nav button{pointer-events:auto;width:42px;height:36px;border:0;border-radius:8px;padding:0;display:grid;place-items:center;background:rgba(18,14,11,.5);box-shadow:inset 0 0 0 1px rgba(233,194,122,.36)}#hud .touch nav svg{width:21px;height:21px}
 #hud.tc .h-me{left:50%;bottom:10px;transform:translateX(-50%);width:220px}#hud.tc .h-sk{display:none}
-#hud.tc .h-map{width:96px;height:96px;top:10px}#hud.tc .h-res{top:112px;gap:9px;font-size:13px}#hud.tc .h-feed{top:132px;font-size:13px}
+#hud.tc .h-map{width:96px;height:96px;top:10px}#hud.tc .h-sky{display:none}#hud.tc .h-res{top:112px;gap:9px;font-size:13px}#hud.tc .h-feed{top:132px;font-size:13px}
 #hud.tc .h-goal{max-width:min(250px,30vw)}#hud.tc .h-goal h3{font-size:15px}#hud.tc .h-goal p{font-size:13px}#hud.tc .h-fps{top:96px}
 #hud.tc .h-toast{bottom:166px;font-size:14px}#hud.tc .h-loot{bottom:auto;top:138px;font-size:13px}#hud.tc .h-boss{top:94px;width:min(300px,38vw)}#hud.tc .h-boss h3{font-size:15px;margin-bottom:3px}
 #hud.tc .h-ask{pointer-events:auto;top:53%}#hud.tc .h-ask kbd{display:none}#hud.tc .h-ask div{background:rgba(18,14,11,.76);padding:11px 18px;border-radius:8px;box-shadow:inset 0 0 0 1.5px var(--line)}

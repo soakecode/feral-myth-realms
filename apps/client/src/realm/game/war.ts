@@ -162,6 +162,8 @@ export class War {
   }
 
   // ---- the open country ---------------------------------------------------------------------------------------------------------------
+  /** People who arrive on their own and leave when nobody is left to fight. */
+  join(pack: Mob[]) { this.roamers.push(pack); }
   private roam(dt: number) {
     const g = this.g, h = g.hero; this.ambush = this.ambush.filter((a) => { if (len(a.at[0] - h.x, a.at[1] - h.z) > 105) return true; this.roamers.push(a.ids.map((id, i) => { const m = g.spawn(id, 1, a.at[0] + (i - 1) * 1.8, a.at[1] + (i % 2) * 1.6, a.level); m.yaw = m.yawTo(h); return m; })); return false; });
     this.roamers = this.roamers.filter((l) => { const live = l.filter((m) => m.alive); if (!live.length) return false; if (live.every((m) => m.distTo(h) > 230)) { const s = new Set(l); g.mobs = g.mobs.filter((m) => { if (!s.has(m)) return true; m.dispose(); return false; }); return false; } return true; });
@@ -209,6 +211,6 @@ export class War {
     if (!own('castle')) return this.gate > 0 ? { title: 'Rompe la puerta de Corona de Ceniza', hint: 'Ordena cargar a tus tropas con G', x: this.gx, z: this.gz } : { title: 'Derrota a Aldric, Rey de Ceniza', hint: 'Te espera ante la torre del homenaje', x: this.zone('castle').spots.chief[0], z: this.zone('castle').spots.chief[1] }; if (!this.colossus) return at('circle', 'Despierta al Coloso', 'Duerme en el círculo de piedras'); return null;
   }
   refuge(x: number, z: number): [number, number, string] { const o = this.zones.filter((q) => q.owner === 0 && q !== this.raid?.to).sort((a, b) => len(a.p.x - x, a.p.z - z) - len(b.p.x - x, b.p.z - z))[0] ?? this.zone('landing'), p = o.p.id === 'landing' ? [36, 912] : this.spot(o, 0.3) ?? [o.p.x, o.p.z]; return [p[0], p[1], o.p.name]; }
-  travel(z: Zone) { const g = this.g, h = g.hero; if (g.calm < 6) { g.hud.toast('No puedes viajar en pleno combate'); return false; } const p = this.spot(z, 0.35) ?? [z.p.x, z.p.z], d = len(h.x - p[0], h.z - p[1]); if (h.riding) h.dismount(); h.x = p[0]; h.z = p[1]; h.y = g.ground.y(p[0], p[1]); h.vx = h.vz = 0; g.engine.sky.update(d / 5000); this.crew.all().filter((m) => m.order?.kind === 'follow').forEach((m) => { const s = this.slot(m); m.x = s[0]; m.z = s[1]; m.y = g.solids.floor(s[0], s[1], h.y + 2); m.path = null; }); this.scan = 0; g.hud.fade(); return true; }
+  travel(z: Zone) { const g = this.g, h = g.hero; if (g.calm < 6) { g.hud.toast('No puedes viajar en pleno combate'); return false; } const p = this.spot(z, 0.35) ?? [z.p.x, z.p.z], d = len(h.x - p[0], h.z - p[1]); if (h.riding) h.dismount(); h.x = p[0]; h.z = p[1]; h.y = g.ground.y(p[0], p[1]); h.vx = h.vz = 0; g.pass(d / 5000); this.crew.all().filter((m) => m.order?.kind === 'follow').forEach((m) => { const s = this.slot(m); m.x = s[0]; m.z = s[1]; m.y = g.solids.floor(s[0], s[1], h.y + 2); m.path = null; }); this.scan = 0; g.hud.fade(); return true; }
   wind() { return U.uWind.value; }
 }

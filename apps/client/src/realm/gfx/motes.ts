@@ -71,7 +71,7 @@ void main(){
     const v = this.view, d = this.drift.value, m = this.mood.value, wind = U.uWind.value, up = v.beyond ? 0.75 : 0.02, C = v.camera;
     d.x += wind.x * dt * 0.22; d.z += wind.y * dt * 0.22; d.y += up * dt;
     for (const k of ['x', 'y', 'z'] as const) if (d[k] > 1800) d[k] -= 1800; // whole boxes, so nothing jumps
-    m.set(sky.dark, v.beyond ? 1 : 0, (2 * Math.tan((C.fov * Math.PI) / 360) / v.internal[1]) * 0.62, 1);
+    m.set(sky.dark, v.beyond ? 1 : 0, (2 * Math.tan((C.fov * Math.PI) / 360) / v.internal[1]) * 0.62, v.beyond ? 1 : 1 - Math.min(1, U.uAir.value.y * 2));
     this.geo.instanceCount = v.spec.motes;
   }
 }

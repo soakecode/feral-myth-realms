@@ -16,7 +16,7 @@ const FEMALE = /helena|laura|elvira|m[oó]nica|marisol|paulina|sabina|dalia|luci
 /** What people shout to each other in the open. */
 export const SHOUTS = {
   yes: ['¡Voy!', 'A la orden.', 'Enseguida.', 'Contigo.', 'Como mandes.', '¡Hecho!'], hands: ['Ya voy.', 'Como digas.', 'Dime.', 'Voy para allá.', 'Aquí estoy.'], work: ['A por ello.', 'Al tajo.', 'Yo me encargo.', 'Traigo lo que pueda.', 'Manos a la obra.'],
-  fight: ['¡A por ellos!', '¡Al ataque!', '¡Por Vorna!', '¡Adelante!', '¡Sin miedo!'], spot: ['¡Intruso!', '¡Ahí está!', '¡A las armas!', '¡Por la Corona!', '¡Que no escape!', '¡Alto!'], cold: ['Frío.', 'Más leña.', 'Ven.', 'Tengo frío.'], done: ['Ahí queda.', 'Una carga más.', 'Esto ya está.'], flee: ['¡Socorro!', '¡Nos atacan!', '¡Corred!', '¡Ayuda!'], day: ['Buenos días.', 'Hola.', 'Que te vaya bien.', 'Gracias por todo.'], night: ['Buenas noches.', 'Hace frío.', 'Ten cuidado ahí fuera.'], hire: ['A tu servicio.', 'Cuenta conmigo.', 'Vamos allá.'],
+  fight: ['¡A por ellos!', '¡Al ataque!', '¡Por Vorna!', '¡Adelante!', '¡Sin miedo!'], spot: ['¡Intruso!', '¡Ahí está!', '¡A las armas!', '¡Por la Corona!', '¡Que no escape!', '¡Alto!'], cold: ['Frío.', 'Más leña.', 'Ven.', 'Tengo frío.'], done: ['Ahí queda.', 'Una carga más.', 'Esto ya está.'], horn: ['¡El cuerno!', '¡Pedid ayuda!', '¡Tocad el cuerno!'], rout: ['¡Huid!', '¡Retirada!', '¡Estamos perdidos!', '¡Yo me voy de aquí!'], flee: ['¡Socorro!', '¡Nos atacan!', '¡Corred!', '¡Ayuda!'], day: ['Buenos días.', 'Hola.', 'Que te vaya bien.', 'Gracias por todo.'], night: ['Buenas noches.', 'Hace frío.', 'Ten cuidado ahí fuera.'], hire: ['A tu servicio.', 'Cuenta conmigo.', 'Vamos allá.'],
 };
 export type Shout = keyof typeof SHOUTS;
 

@@ -78,6 +78,7 @@ export class Story {
     const g = this.g, w = g.war; this.people(); this.wait = 0; if (act) this.card(ACTS[STEPS[s].act]);
     // the pass can change hands with its captain still standing
     if (this.at('puerta') >= 0 && !this.has('hroald') && !g.mobs.some((m) => m.alive && m.place === 'duel')) { this.flags.add('hroald').add('cuervo'); this.gift('ojo'); }
+    if (s === 'puerta') g.weather.set('tormenta', 5);
     if (s === 'dianas') this.setTargets(); else if (s === 'asalto') { this.wins = w.repelled; g.after(5, () => { if (this.step === 'asalto' && !w.raid) w.startRaid('aliso', 5, 300); }); } else if (s === 'columnas') { this.column = 0; this.wins = w.repelled; } else if (s === 'oria') { g.after(3.5, () => this.whisper('brann')); }
   }
   private card(a: { act: string; title: string; text: string }, after?: () => void) { const g = this.g; g.input.enabled = false; g.hud.card.show(a, () => { if (!g.hud.panel && !this.scene) g.input.enabled = true; after?.(); }); }

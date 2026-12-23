@@ -52,6 +52,13 @@ void main(){
       frag: MEADOW + /* glsl */ `
 in vec3 vP;in float vD;uniform sampler2DArray uAlb,uNrm;
 vec4 A;vec4 M;
+/** Slope left on a puddle by the drops that have just fallen in it. */
+vec2 drops(vec2 p){
+  vec2 s=vec2(0.);
+  for(int k=0;k<2;k++){vec2 q=p*(2.3+float(k)*1.1)+float(k)*7.3,c=floor(q),f=fract(q)-.5;float h=fract(sin(dot(c,vec2(41.3,289.1)))*43758.5),t=fract(uTime*(1.1+h*.5)+h*13.);
+    vec2 o=f-(vec2(fract(h*91.),fract(h*57.))-.5)*.5;float d=length(o),w=d-t*.45;s+=o/max(d,.01)*sin(w*42.)*exp(-w*w*260.)*(1.-t);}
+  return s;
+}
 void lay(float l,vec2 uv,vec2 dx,vec2 dy,float w,vec3 tint,float ov,mat2 r){
   vec4 a=textureGrad(uAlb,vec3(uv,l),dx,dy),m=textureGrad(uNrm,vec3(uv,l),dx,dy);
   float k=ov>=1.?1.:smoothstep(0.,1.,sat(w*2.2-1.+a.a*1.2-A.a*.55)*1.0);
@@ -93,9 +100,14 @@ void main(){
   float cav=nt.b*2.;float ao=mix(M.w,1.,.35)*clamp(cav,.45,1.15);
   A.rgb*=mix(1.,clamp(cav,.7,1.2),.6);
   float wet=smoothstep(1.,.05,h)*step(-.5,h);
+  float pud=0.;if(uAir.z>.25&&vD<120.){ // water gathers where the ground is level
+    float k=smoothstep(.25,.95,uAir.z)*smoothstep(.982,.997,n.y)*smoothstep(.475,.415,texture(uNoise,vP.xz*.034).g+(1.-sat(dirt*1.6))*.1+(M.w-.7)*-.12)*(1.-sand)*(1.-snow)*smoothstep(120.,70.,vD);
+    if(k>.01){vec2 r=uAir.y>.05&&vD<16.?drops(vP.xz)*uAir.y*smoothstep(16.,5.,vD)*.5:vec2(0.);p=normalize(mix(p,normalize(vec3(r.x,1.,r.y)),k));A.rgb*=1.-.4*k;pud=k;M.z=mix(M.z,.05,k);ao=mix(ao,1.,k);wet=max(wet,k);}
+  }
   float sh=shadowAt(vP,n);
   float canopy=1.-sp.g*.62*smoothstep(60.,150.,vD);
-  vec3 c=light(A.rgb*mix(1.,.55,wet),p,vP,mix(M.z,.28,wet*.8),0.,ao*mix(canopy,1.,.3),0.,sh*canopy);
+  vec3 c=light(A.rgb*mix(1.,.55,wet),p,vP,mix(M.z,min(M.z,.28),wet*.8),0.,ao*mix(canopy,1.,.3),0.,sh*canopy);
+  if(pud>0.){vec3 v=normalize(vP-cameraPosition),r=reflect(v,p);c+=skyBase(normalize(vec3(r.x,abs(r.y)+.02,r.z)))*pud*(.1+.5*pow(1.-sat(-v.y),4.));}
   outColor=vec4(applyFog(c,vP),1.);
 }`,
       uniforms: { uAlb: U.uAlb, uNrm: U.uNrm },
@@ -151,7 +163,7 @@ export class Water {
     this.mesh = new T.Mesh(g, material({
       transparent: true, depthWrite: false, side: T.DoubleSide,
       vert: /* glsl */ `out vec3 vP;void main(){vec3 p=position;p.xz+=cameraPosition.xz;float d=length(position.xz);
-        float a=smoothstep(260.,20.,d);p.y=a*(.13*sin(p.x*.21+uTime*1.1)+.1*sin(p.z*.27-p.x*.09+uTime*1.35));vP=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+        float a=smoothstep(260.,20.,d);p.y=a*uWind.z*(.13*sin(p.x*.21+uTime*1.1)+.1*sin(p.z*.27-p.x*.09+uTime*1.35));vP=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
       frag: /* glsl */ `in vec3 vP;uniform sampler2D uPast;
 #if MIRROR>0
 /** What the camera saw last frame along a reflected ray; alpha says how much of it can be believed. */
@@ -177,7 +189,8 @@ void main(){
   float gh=groundH(vP.xz),dep=max(0.,vP.y-gh);
   float open=smoothstep(4.,16.,dep);
   vec2 a=(texture(uNoise,vP.xz*.021+uTime*vec2(.012,.007)).ba-.5)+(texture(uNoise,vP.xz*.0067-uTime*vec2(.004,.006)).ba-.5)*1.4+(texture(uNoise,vP.zx*.083+uTime*vec2(-.02,.024)).ba-.5)*.6*smoothstep(90.,10.,d);
-  float amp=mix(.2,.52,open)*mix(1.,.35,smoothstep(150.,2200.,d));
+  if(uAir.y>.01&&d<60.)a+=(texture(uNoise,vP.xz*1.1+uTime*vec2(.55,-.4)).ba-.5)*uAir.y*smoothstep(60.,6.,d)*1.5;
+  float amp=mix(.2,.52,open)*(.75+.25*uWind.z)*mix(1.,.35,smoothstep(150.,2200.,d));
   vec3 n=normalize(vec3(a.x*amp,1.,a.y*amp));
   float sh=farSun(vP)*cloudShade(vP.xz);
   float fr=.02+.98*pow(1.-sat(dot(n,V)),5.);fr=mix(fr,fr*.7,smoothstep(300.,3000.,d));

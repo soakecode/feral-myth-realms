@@ -30,7 +30,7 @@ export class WorksBar {
       }));
       this.cells.push(cell); row.append(cell);
     });
-    this.root.append(info, row, el('works-keys', '<span><kbd>Clic</kbd>colocar</span><span><kbd>Clic der.</kbd>desmontar</span><span><kbd>Rueda</kbd>girar</span><span><kbd>Z</kbd>salir</span>'));
+    this.root.append(info, row, el('works-keys pk', '<span><kbd>A</kbd>colocar</span><span><kbd>X</kbd>desmontar</span><span><kbd>← →</kbd>girar</span><span><kbd>LB RB</kbd>cambiar de pieza</span><span><kbd>B</kbd>salir</span>'), el('works-keys kk', '<span><kbd>Clic</kbd>colocar</span><span><kbd>Clic der.</kbd>desmontar</span><span><kbd>Rueda</kbd>girar</span><span><kbd>Z</kbd>salir</span>'));
     this.root.hidden = true; root.append(this.root);
   }
 

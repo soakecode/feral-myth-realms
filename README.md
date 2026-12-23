@@ -15,8 +15,10 @@ Un naufragio te deja en una isla donde los muertos hacen guardia. Hay que encont
 - **Construcción:** empalizadas, portones, ballestas y tarimas colocadas a mano, y seis edificios.
 - **Conquista:** nueve lugares, tres tipos de tropa, asaltos por los caminos y vista de mando desde el aire.
 - **Recogida:** campesinos y soldados traen madera, hierro y oro de los árboles y las rocas de la isla.
+- **Una isla viva:** nubes, niebla, lluvia y tormentas que cambian el combate, ciervos, cuervos y gaviotas.
+- **Enemigos que se organizan:** piden refuerzos con el cuerno, se cubren tras los escudos y huyen si caen los suyos.
 - **Voces en español:** los personajes hablan y la tropa grita, también sin conexión.
-- **Tres héroes:** Guardián, Berserker y Arcanista, con botín y talentos. Se juega en tercera, primera o segunda persona.
+- **Tres héroes:** Guardián, Berserker y Arcanista, con botín y talentos. Se juega en tercera, primera o segunda persona, con teclado y ratón, mando o pantalla táctil.
 - **Carga ligera:** alrededor de 1 MB en la primera visita. Después funciona sin conexión.
 
 ![Playa del Desembarco](docs/img/playa.jpg)

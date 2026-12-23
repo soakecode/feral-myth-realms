@@ -10,13 +10,15 @@ export const RES_ICON: Record<Res, string> = {
   wood: 'M6 8l11 3M6 16l11 3M6 8a4 4 0 100 8 4 4 0 100-8M17 11a4 4 0 110 8M6 12h.01', iron: 'M5 20L15 9M7 5c5-1 10 2 13 8-3-3-6-4-9-4M12 8l3 3', gold: 'M12 4a8 8 0 100 16 8 8 0 100-16M12 8v8M9.500 10h4a1.600 1.600 0 010 4H10',
 };
 const ICON = { follow: 'M8 8m-3 0a3 3 0 106 0 3 3 0 10-6 0M3 20c0-4 2-6 5-6s5 2 5 6M21 10h-6M18 7l-3 3 3 3', stay: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z', soldier: 'M5 19l3-3M6.500 14.500l3 3M9 15L19 5V3h-2L7 13', peasant: 'M12 7m-3 0a3 3 0 106 0 3 3 0 10-6 0M5 21c0-5 3-8 7-8s7 3 7 8', all: 'M4 4h5M4 4v5M20 4h-5M20 4v5M4 20h5M4 20v-5M20 20h-5M20 20v-5M9 12h6M12 9v6' };
+/** Where each order sits on a pad. */
+const PAD: Record<string, string> = { Z: '↑', X: '←', C: '→', T: 'LB', G: 'RB' };
 type Act = Res | 'follow' | 'stay';
 const TAGS = 44, CLICK = 10;
 
 /** The view from above: picking people and telling them what to do. */
 export class CommandBar {
   private readonly bar = el('c-bar off'); private readonly who = el('c-who'); private readonly tip = el('c-tip off'); private readonly box: HTMLElement; private readonly tags: Array<{ e: HTMLElement; k: string }> = []; private readonly picks: Record<string, HTMLButtonElement> = {}; private readonly acts: HTMLButtonElement[] = [];
-  private readonly groups: Record<string, number[]> = {}; private drag: [number, number] | null = null; private slow = 0; private hover: { unit: Mob | null; at: Source | null } = { unit: null, at: null }; private lastClick = 0; private said = '';
+  private readonly groups: Record<string, number[]> = {}; private drag: [number, number] | null = null; private slow = 0; private hover: { unit: Mob | null; at: Source | null } = { unit: null, at: null }; private lastClick = 0; private said = ''; private padded = false;
   constructor(root: HTMLElement, private readonly g: Game, sel: HTMLElement) {
     this.box = sel; const row = el('c-row'), group = (name: string) => { const e = el('c-group', `<small>${name}</small>`), r = el('c-set'); e.append(r); row.append(e); return r; };
     const button = (to: HTMLElement, text: string, icon: string, key: string, run: () => void) => { const b = document.createElement('button'); b.type = 'button'; b.innerHTML = `${svg(icon)}<span>${text}</span>${key && !COARSE ? `<kbd>${key}</kbd>` : '<em></em>'}`; b.addEventListener('click', () => { b.blur(); run(); }); to.append(b); return b; };
@@ -41,6 +43,15 @@ export class CommandBar {
     if (!add) for (const m of this.mine()) m.selected = false; const m = u ?? this.neighbour(p.x, p.z); if (!m) return; m.selected = !(add && m.selected); if (twice) for (const o of this.mine()) if ((o.spec.id === 'peasant') === (m.spec.id === 'peasant') && this.seen(o)) o.selected = true; g.audio.play('ui', 0.3); this.reply(m);
   }
   private seen(m: Mob) { const p = this.g.screen(m.x, m.y + 0.9, m.z); return !!p && p[0] > 0 && p[1] > 0 && p[0] < innerWidth && p[1] < innerHeight; }
+
+  /** With a pad: whoever comes near the middle of the screen while the button is held. The first touch may be a neighbour. */
+  brush(first: boolean) {
+    const g = this.g, x = innerWidth / 2, y = innerHeight / 2, R = Math.min(innerWidth, innerHeight) * 0.09; let n: Mob | null = null; if (first) for (const m of this.mine()) m.selected = false;
+    for (const m of this.mine()) { if (m.selected) continue; const p = g.screen(m.x, m.y + 0.9, m.z); if (p && Math.hypot(p[0] - x, p[1] - y) < R) { m.selected = true; n = m; } } if (!n && first) { const p = g.under(x, y); n = this.neighbour(p.x, p.z); if (n) n.selected = true; } if (n) { g.audio.play('ui', 0.3); if (first) this.reply(n); this.slow = 0; }
+  }
+  private turn = 0;
+  /** Everyone, then the soldiers, then the villagers. */
+  cycle() { const k = this.turn++ % 3; this.pick((m) => k === 0 || (m.spec.id === 'peasant') === (k === 2)); }
 
   // ---- telling ------------------------------------------------------------------------------------------------
   /** The picked ones; with nobody picked, villagers gather and soldiers fight. */
@@ -67,11 +78,12 @@ export class CommandBar {
     if ((this.slow -= real) <= 0) { this.slow = 0.12; this.refresh(); } this.mark();
   }
   private refresh() {
+    if (this.padded !== this.g.input.pad) { this.padded = this.g.input.pad; for (const b of this.acts) { const k = b.querySelector('kbd'); if (k) k.textContent = this.padded ? PAD[(k.dataset.k ??= k.textContent ?? '')] : (k.dataset.k ?? k.textContent); } }
     const g = this.g, l = this.mine(), s = l.filter((m) => m.selected), n = (f: (m: Mob) => boolean, of = l) => of.filter(f).length, P = (m: Mob) => m.spec.id === 'peasant', sol = n((m) => !P(m), s), pea = n(P, s), some = (k: number, one: string, many: string) => (k ? `${k} ${k === 1 ? one : many}` : '');
     for (const [k, v] of [['all', l.length], ['soldier', n((m) => !P(m))], ['peasant', n(P)]] as Array<[string, number]>) { const e = this.picks[k].querySelector('em') ?? this.picks[k].querySelector('kbd'); if (e) e.textContent = String(v); this.picks[k].disabled = !v; }
     const at = RES.map((r) => { const k = g.war.crew.at(r).length; return k ? `${k} a por ${RES_NAME[r]}` : ''; }).filter(Boolean).join(', '), pick = [some(sol, 'soldado', 'soldados'), some(pea, 'campesino', 'campesinos')].filter(Boolean).join(' y ');
-    const t = s.length === 1 ? `<b>${s[0].title || s[0].name}</b> ${s[0].name.toLowerCase()}, ${this.doing(s[0])}` : s.length ? `<b>${pick}</b> ${s.length === 1 ? 'elegido' : 'elegidos'}` : l.length ? `${COARSE ? 'Toca a alguien para elegirlo' : 'Haz clic en alguien o arrastra un recuadro'}${at ? `. Ahora mismo: ${at}` : ''}` : `${COARSE ? 'Toca' : 'Haz clic en'} un vecino de un lugar tuyo para que trabaje para ti`; if (t !== this.said) { this.said = t; this.who.innerHTML = t; }
-    if (!COARSE) { const over = document.elementFromPoint(g.input.mx, g.input.my), out = !!over && this.bar.contains(over); const p = out ? null : g.under(g.input.mx, g.input.my), u = p?.unit ?? null; this.hover = { unit: u, at: p && !u ? g.war.crew.source(p.x, p.z) : null }; const folk = p && !u && !this.hover.at ? g.war.neighbour(p, 2.2) : null, r = this.hover.at, T = u ? (u.side === 0 ? `<b>${u.title || u.name}</b> ${this.doing(u)}` : `<b>${u.title || u.name}</b> ${l.length ? 'clic derecho: atacar' : ''}`) : r ? `<b>${r.id >= 0 ? 'Árbol' : r.res === 'gold' ? 'Veta de oro' : 'Roca con hierro'}</b> ${l.length ? `clic derecho: a por ${RES_NAME[r.res]}` : `da ${RES_NAME[r.res]}`}` : folk ? '<b>Vecino</b> clic: que trabaje para ti' : ''; this.tip.classList.toggle('off', !T); if (T) { this.tip.innerHTML = T; } }
+    const t = s.length === 1 ? `<b>${s[0].title || s[0].name}</b> ${s[0].name.toLowerCase()}, ${this.doing(s[0])}` : s.length ? `<b>${pick}</b> ${s.length === 1 ? 'elegido' : 'elegidos'}` : l.length ? `${COARSE ? 'Toca a alguien para elegirlo' : g.input.pad ? 'Apunta a alguien y pulsa A; mantén y muévete para elegir a varios' : 'Haz clic en alguien o arrastra un recuadro'}${at ? `. Ahora mismo: ${at}` : ''}` : `${COARSE ? 'Toca' : g.input.pad ? 'Pulsa A sobre' : 'Haz clic en'} un vecino de un lugar tuyo para que trabaje para ti`; if (t !== this.said) { this.said = t; this.who.innerHTML = t; }
+    if (!COARSE) { const over = document.elementFromPoint(g.input.mx, g.input.my), out = !!over && this.bar.contains(over); const p = out ? null : g.under(g.input.mx, g.input.my), u = p?.unit ?? null; this.hover = { unit: u, at: p && !u ? g.war.crew.source(p.x, p.z) : null }; const folk = p && !u && !this.hover.at ? g.war.neighbour(p, 2.2) : null, r = this.hover.at, T = u ? (u.side === 0 ? `<b>${u.title || u.name}</b> ${this.doing(u)}` : `<b>${u.title || u.name}</b> ${l.length ? `${this.g.input.pad ? 'X' : 'clic derecho'}: atacar` : ''}`) : r ? `<b>${r.id >= 0 ? 'Árbol' : r.res === 'gold' ? 'Veta de oro' : 'Roca con hierro'}</b> ${l.length ? `${this.g.input.pad ? 'X' : 'clic derecho'}: a por ${RES_NAME[r.res]}` : `da ${RES_NAME[r.res]}`}` : folk ? `<b>Vecino</b> ${this.g.input.pad ? 'A' : 'clic'}: que trabaje para ti` : ''; this.tip.classList.toggle('off', !T); if (T) { this.tip.innerHTML = T; } }
   }
   private doing(m: Mob) { const o = m.order; return !o || o.kind === 'follow' ? 'te sigue' : o.kind === 'gather' ? (o.state === 'carry' ? `lleva ${RES_NAME[o.res]} al depósito` : `a por ${RES_NAME[o.res]}`) : o.kind === 'hold' ? 'en su puesto' : 'en marcha'; }
   /** Signs over heads and over the stones worth a trip, and rings on the ground. */

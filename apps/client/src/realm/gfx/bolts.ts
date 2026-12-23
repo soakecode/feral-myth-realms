@@ -46,6 +46,8 @@ void main(){vec3 n=iB.xyz,u=normalize(abs(n.y)>.9?cross(n,vec3(1.,0.,0.)):cross(
   tracer(a: RGB, b: RGB, c: RGB, w = 0.03, life = 0.12) { if (this.live.length > 70) this.live.shift(); this.live.push({ a, b, w, c, t: 0, m: life, k: L.tracer, run: 1 }); }
   /** A jagged arc, redrawn differently every frame while it lasts. */
   arc(a: RGB, b: RGB, c: RGB, w = 0.05, life = 0.12) { if (this.live.length > 70) this.live.shift(); this.live.push({ a, b, w, c, t: 0, m: life, k: L.beam, run: 0 }); }
+  /** A bright line that stays put while it fades. */
+  spark(a: RGB, b: RGB, c: RGB, w: number, life: number) { if (this.live.length > 70) this.live.shift(); this.live.push({ a, b, w, c, t: 0, m: life, k: L.beam, run: 2 }); }
   zigzag(a: RGB, b: RGB, c: RGB, w: number, al = 1) {
     const d = len3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = Math.max(3, Math.min(9, Math.round(d / 1.3))), j = Math.min(0.42, d * 0.05); let p = a;
     for (let i = 1; i <= n; i++) { const k = i / n, e = i === n ? 0 : j, q: RGB = [a[0] + (b[0] - a[0]) * k + (Math.random() - 0.5) * 2 * e, a[1] + (b[1] - a[1]) * k + (Math.random() - 0.5) * 2 * e, a[2] + (b[2] - a[2]) * k + (Math.random() - 0.5) * 2 * e]; this.line(...p, ...q, w, c, L.beam, al); p = q; }
@@ -58,6 +60,7 @@ void main(){vec3 n=iB.xyz,u=normalize(abs(n.y)>.9?cross(n,vec3(1.,0.,0.)):cross(
   update(dt: number) {
     for (let i = this.live.length - 1; i >= 0; i--) {
       const t = this.live[i]; t.t += dt; const k = t.t / t.m; if (k >= 1) { this.live.splice(i, 1); continue; }
+      if (t.run === 2) { this.line(...t.a, ...t.b, t.w, t.c, L.beam, (1 - k) * (0.55 + 0.45 * Math.sin(k * 26 + 1.6))); continue; }
       if (!t.run) { this.zigzag(t.a, t.b, t.c, t.w, 1 - k); continue; }
       // the head runs ahead, the tail catches up
       const h = Math.min(1, k * 2.2 + 0.25), s = Math.max(0, k * 1.5 - 0.35), P = (q: number, j: number) => t.a[j] + (t.b[j] - t.a[j]) * q; this.line(P(s, 0), P(s, 1), P(s, 2), P(h, 0), P(h, 1), P(h, 2), t.w, t.c, t.k, 1 - k * k);

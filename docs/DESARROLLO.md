@@ -10,7 +10,7 @@ npm run build:client
 npm run smoke
 ```
 
-- `npm test` cubre las reglas de `packages/shared` y `apps/server`, y de la isla: la coherencia de la historia, las oleadas y los dones, los sonidos, la voz, la música, los rostros, el movimiento de la cámara, el apoyo de pies y manos y los rayos contra las paredes (`apps/client/test/`).
+- `npm test` cubre las reglas de `packages/shared` y `apps/server`, y de la isla: la coherencia de la historia, las oleadas y los dones, los sonidos, la voz, la música, los rostros, el movimiento de la cámara, el apoyo de pies y manos, el tiempo, el miedo de los enemigos, el mando y los rayos contra las paredes (`apps/client/test/`).
 - `npm run smoke` abre la versión compilada en un Chrome limpio, empieza una partida, camina, contrata a un campesino, manda recoger hierro con el ratón, recarga, continúa y entra en el Umbral. Mide el tiempo y los KB de cada visita, y deja capturas en `apps/client/tools/.cache/`.
 - También acepta una dirección: `npm run smoke -- https://feral-myth-realms.pages.dev/`.
 
@@ -43,6 +43,12 @@ Los tiempos dependen mucho de la memoria libre y de lo que haya abierto: para sa
 **Añadir un lugar.** Una entrada en `PLACES` y, si lleva camino, otra en `LINKS` (`world/layout.ts`); su guarnición e ingresos en `HOLD` (`game/defs.ts`). Un tipo nuevo de lugar necesita además su función en `SITE` (`world/sites.ts`). También hay que subir `KEY`.
 
 **Añadir un enemigo.** Una entrada en `SPECS` (`game/defs.ts`) y su identificador en la guarnición de algún lugar. Las animaciones disponibles son las de `cast.bin`.
+
+**Añadir un tiempo.** Una entrada en `WEATHER` (`game/weather.ts`) con sus nubes, niebla, lluvia, viento, duración y lo que puede venir después. Para verlo al momento: `__fmr().game.weather.set('tormenta', 5)`.
+
+**Ajustar el valor de un enemigo.** `NERVE`, en `game/tactics.ts`: 1 es un saqueador. `relief()` decide quién acude al cuerno.
+
+**Cambiar un botón del mando.** `PLAIN` y `WITH_LB`, en `game/pad.ts`: cada botón pulsa una tecla. El rótulo va en `PAD_KEYS`.
 
 **Añadir un edificio, un talento o un poder.** `BUILD`, `PERKS` y `POWER`, en `game/defs.ts`. El efecto se aplica en `game/war.ts`, `game/hero.ts` o `game/game.ts`.
 

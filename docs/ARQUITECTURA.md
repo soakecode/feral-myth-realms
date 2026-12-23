@@ -73,6 +73,10 @@ Los valores están en `TIERS` (`gfx/view.ts`). Los que afectan a los shaders se 
 
 El modo automático elige Ligera en pantallas táctiles, Alta en tarjetas dedicadas recientes y Apple M, y Media en el resto; si aun así va lento, baja un nivel. `View.adapt()` ajusta la resolución interna cada 1,2 s: la baja si un fotograma pasa de 22 ms y la sube si queda por debajo de 17,4 ms.
 
+**El tiempo.** `game/weather.ts` decide qué cielo toca y con qué fuerza, y lo deja en `sky.air`: nubes, niebla, lluvia, suelo mojado, destello y viento. `Sky.overcast()` lo convierte en luz —quita sol y lo reparte por toda la bóveda— y en `U.uAir`, que leen los demás shaders: las nubes se cierran, las superficies que miran arriba se oscurecen y brillan, el terreno llano junta charcos con ondas y el mar levanta oleaje. `gfx/rain.ts` dibuja la lluvia y las salpicaduras en una sola llamada, en una caja que acompaña a la cámara. En Media, a 1264 × 624, una tormenta en Aliso cuesta entre 0,5 y 2 ms más por fotograma que un cielo despejado y se mantiene a 60 fps.
+
+**Animales.** El ciervo se esculpe en `gfx/deer.ts` con tubos sobre anillos y usa el mismo esqueleto de diecinueve huesos que el lobo y el caballo. Las aves de `gfx/birds.ts` comparten una llamada y baten las alas en el shader. `game/fauna.ts` los mueve; no cuentan como combatientes.
+
 **Distancia.** Los árboles tienen malla completa, malla simplificada e imagen plana. Las figuras lejanas usan una malla reducida.
 
 **Caras.** Cada cabeza se esculpe con volúmenes a partir de una ficha de rasgos (`gfx/faces.ts`) la primera vez que hace falta: unos 30.000 triángulos de cerca y entre 1.000 y 2.000 a partir de 9 m. La piel, el pelo y los ojos tienen su propio material en `gfx/cast.ts`: la piel deja pasar algo de luz, el pelo se deshace en mechones por las puntas y el ojo lleva un brillo fijo. La mandíbula y los párpados se mueven en el shader.
@@ -158,7 +162,8 @@ Todo cuelga de `apps/client/src/realm/`.
 | `gfx/faces.ts`, `packs.ts` | Cabezas de los personajes y cargas a la espalda |
 | `gfx/foci.ts`, `bolts.ts` | Focos en la mano, disparos y rayos |
 | `gfx/fx.ts` | Partículas, marcas, estelas y barras de vida |
-| `gfx/motes.ts` | Polvo, polen y brasas en el aire |
+| `gfx/motes.ts`, `rain.ts` | Polvo, polen y brasas en el aire; lluvia |
+| `gfx/deer.ts`, `birds.ts` | Ciervos y aves |
 | `gfx/textures.ts` | Carga de superficies y cálculo de sus relieves |
 | `game/defs.ts` | Datos: héroes, enemigos, edificios, tropas, talentos y objetos |
 | `game/game.ts` | Reglas del combate, botín, guardado y paso del día |
@@ -166,6 +171,9 @@ Todo cuelga de `apps/client/src/realm/`.
 | `game/camera.ts` | Vistas, transiciones, temblor, enfoque y escenas |
 | `game/motion.ts` | Curvas, muelles y ruido suave |
 | `game/unit.ts` | Cuerpo común e inteligencia de tropas y enemigos |
+| `game/tactics.ts` | Lo que el enemigo hace en grupo: cuerno, miedo y escudos |
+| `game/weather.ts` | El tiempo, los rayos y su efecto en el combate |
+| `game/fauna.ts` | Ciervos, aves y el ciervo blanco |
 | `game/war.ts` | Lugares, economía, edificios, tropas, asaltos y asedio |
 | `game/crew.ts` | Campesinos, recursos, depósitos y recogida |
 | `game/tale.ts`, `story.ts` | Textos de la historia y su desarrollo |
@@ -177,7 +185,7 @@ Todo cuelga de `apps/client/src/realm/`.
 | `game/score.ts` | Composición de la música |
 | `game/speech.ts`, `voice.ts` | Voz sintética en español y reparto de voces |
 | `game/synth.ts`, `sounds.ts` | Receta de cada sonido; se cocinan en `synth.worker.ts`, fuera del hilo que dibuja |
-| `game/input.ts` | Teclado, ratón y pantalla táctil |
+| `game/input.ts`, `pad.ts` | Teclado, ratón y pantalla táctil; mando |
 | `ui/hud.ts`, `map.ts` | Interfaz, paneles y mapa |
 | `ui/talk.ts`, `panels.ts` | Conversaciones, tarjetas de acto y dones |
 | `ui/arms.ts`, `works.ts` | Mira y focos; barra de construcción |

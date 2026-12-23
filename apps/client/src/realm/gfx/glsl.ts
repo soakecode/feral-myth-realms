@@ -22,6 +22,8 @@ export const U = {
   /** density, height falloff, constant haze, ceiling */
   uFog: { value: new T.Vector4(0.0011, 0.016, 0.00012, 0.97) },
   uWind: { value: new T.Vector3(0.8, 0.6, 1) },
+  /** Clouds over the whole sky, rain, soaked ground and the flash of a bolt, 0–1 each. */
+  uAir: { value: new T.Vector4(0, 0, 0, 0) },
   uShadow0: { value: null as T.Texture | null },
   uShadow1: { value: null as T.Texture | null },
   uShadowM0: { value: new T.Matrix4() },
@@ -54,7 +56,7 @@ precision highp float; precision highp int; precision highp sampler2D; precision
 #define PI 3.14159265
 uniform float uTime;
 uniform vec3 uSunDir,uSunCol,uZenith,uHorizon,uGlow,uAmbient,uBounce,uWind,uFocus;uniform vec2 uTexel;
-uniform vec4 uFog,uClear;
+uniform vec4 uFog,uClear,uAir;
 uniform sampler2D uHeight,uNormalMap,uSplat,uNoise,uSunVis;
 float sat(float x){return clamp(x,0.,1.);}
 float treeK(vec2 p){return 1.-.9*uClear.w*(1.-smoothstep(.7,1.,distance(p,uClear.xy)/uClear.z));}
@@ -76,7 +78,7 @@ export const SUNLIGHT = /* glsl */ `
 uniform sampler2DShadow uShadow0,uShadow1;
 uniform mat4 uShadowM0,uShadowM1;
 uniform float uShadowOn;
-float cloudShade(vec2 p){float n=texture(uNoise,p*.00042+uTime*vec2(.0011,.0006)).r;return mix(.52,1.,smoothstep(.42,.6,n));}
+float cloudShade(vec2 p){float n=texture(uNoise,p*.00042+uTime*vec2(.0011,.0006)).r;return mix(mix(.52,1.,smoothstep(.42,.6,n)),1.,uAir.x);}
 float farSun(vec3 wp){return texture(uSunVis,worldUV(wp.xz)).r;}
 `;
 
@@ -149,6 +151,7 @@ float airGap(vec3 wp,float room){
 }
 /** Sun + sky + bounce + torches with a GGX lobe. */
 vec3 light(vec3 alb,vec3 n,vec3 wp,float rough,float metal,float ao,float trans,float sh){
+  float soak=uAir.z*sat(n.y*.9+.3)*(1.-metal*.6)*(1.-trans*.8);alb*=1.-.36*soak;rough=mix(rough,max(.2,rough*.5),soak);
   vec3 nx=dFdx(n),ny=dFdy(n);rough=sqrt(min(1.,rough*rough+min(.16,(dot(nx,nx)+dot(ny,ny))*.35))); // detail finer than a pixel widens the highlight instead of sparkling
   vec3 V=normalize(cameraPosition-wp),H=normalize(V+uSunDir);
   float nl=dot(n,uSunDir),nv=max(mix(dot(n,V),abs(dot(n,V)),step(.01,trans)),.04),nh=max(dot(n,H),0.),vh=max(dot(V,H),0.);

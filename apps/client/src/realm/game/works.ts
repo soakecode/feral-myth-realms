@@ -156,6 +156,8 @@ export class Works {
   save(): WorksSave { return this.list.map((p) => [p.id, r2(p.x), r2(p.y), r2(p.z), r2(p.yaw), r2(p.hp)]); }
 
   // ---- building ------------------------------------------------------------------------------
+  /** The piece `by` places further along the bar. */
+  next(by: number): void { const l = Object.keys(PIECES) as PieceId[]; if (this.pick) this.choose(l[(l.indexOf(this.pick) + by + l.length) % l.length]); }
   choose(id: PieceId | null): void {
     if (this.pick) { const old = this.ghosts.get(this.pick); if (old) old.visible = false; }
     this.pick = id; this.why = '';

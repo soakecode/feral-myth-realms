@@ -76,7 +76,7 @@ export class Hero extends Unit {
     const foe = this.rig.foe; if (foe) { this.camYaw = angle(this.camYaw + angle(this.yawTo(foe) - this.camYaw) * (1 - Math.exp(-9 * real))); this.camPitch += (0.08 - this.camPitch) * Math.min(1, real * 4); return; }
     this.camYaw = angle(this.camYaw - I.dx * 0.0022 * I.sens * aimK); this.camPitch = clamp(this.camPitch + I.dy * 0.0021 * I.sens * aimK * (I.invert ? -1 : 1), -1.15, 1.25);
     // light aim magnetism toward whoever sits near the reticle
-    if (this.aimUnit && this.view !== 'second' && !this.riding && (I.touch || !this.arms.cur) && (this.aiming > 0.5 || (this.act && this.act.t < this.act.at)) && Math.abs(I.dx) + Math.abs(I.dy) < 5) { const u = this.aimUnit, o = this.rig.sight.o, a = Math.atan2(u.x - o.x, u.z - o.z); this.camYaw = angle(this.camYaw + clamp(angle(a - this.camYaw), -0.35, 0.35) * Math.min(1, real * 2.2)); }
+    if (this.aimUnit && this.view !== 'second' && !this.riding && (I.touch || I.pad || !this.arms.cur) && (this.aiming > 0.5 || (this.act && this.act.t < this.act.at)) && Math.abs(I.dx) + Math.abs(I.dy) < (I.pad ? 9 : 5)) { const u = this.aimUnit, o = this.rig.sight.o, a = Math.atan2(u.x - o.x, u.z - o.z); this.camYaw = angle(this.camYaw + clamp(angle(a - this.camYaw), -0.35, 0.35) * Math.min(1, real * 2.2)); }
   }
   private wish(speed: number) { const [ax, ay] = this.axis(), s = Math.sin(this.camYaw), c = Math.cos(this.camYaw); this.wishX = (s * ay - c * ax) * speed; this.wishZ = (c * ay + s * ax) * speed; return len(ax, ay); }
 

@@ -15,6 +15,8 @@ export class Sky {
   /** Hours, 0–24. */
   hour = 7.6;
   readonly mesh: T.Mesh;
+  /** What the weather does to the light: clouds, fog, rain, soaked ground, a bolt's flash and the strength of the wind. */
+  readonly air = { cover: 0, haze: 0, rain: 0, wet: 0, flash: 0, wind: 1 };
   private readonly night = { value: 0 };
   private readonly trueSun = { value: new T.Vector3() };
   constructor(private readonly view: View) {
@@ -40,16 +42,17 @@ void main(){
   if(d.y>.012){
     vec2 w=uTime*vec2(.0011,.0006);
     vec2 p=(cameraPosition.xz+d.xz/(d.y+.045)*900.)*.00042;
-    float n=dens(p+w),cv=smoothstep(.485,.73,n);
+    float n=dens(p+w),cv=smoothstep(.485-.5*uAir.x,.73-.46*uAir.x,n);
     if(cv>.001){
       vec2 l=uSunDir.xz*.02/(uSunDir.y+.35);
       float t=dens(p+w+l),shade=exp(-max(0.,(t-.44))*5.2),edge=pow(max(dot(d,uSunDir),0.),7.);
       vec3 lit=uSunCol*(.17+.6*edge*(1.-cv))*shade+uAmbient*1.05+uGlow*edge*.4;
       vec3 dark=uAmbient*.62+uHorizon*.16;
       vec3 cl=mix(dark,lit,.3+.7*shade);
+      cl*=mix(1.,.42+1.05*n,uAir.x);cl+=vec3(.75,.85,1.15)*uAir.w*(.25+1.6*max(0.,n-.35));
       c=mix(c,mix(cl,skyBase(d),exp(-d.y*9.)*.85),cv*smoothstep(.012,.15,d.y)*.94);
     }
-    float ci=texture(uNoise,p*vec2(.33,1.1)*.8+w*2.).g;
+    float ci=(1.-uAir.x)*texture(uNoise,p*vec2(.33,1.1)*.8+w*2.).g;
     c+=uSunCol*.035*smoothstep(.5,.85,ci)*smoothstep(.06,.4,d.y);
   }
   outColor=vec4(c,0.);
@@ -62,7 +65,7 @@ void main(){
     this.update(0);
   }
   /** No sun, no moon, no stars: only the light set from outside. */
-  umbral() { this.night.value = 0; this.trueSun.value.set(0, -1, 0); }
+  umbral() { this.night.value = 0; this.trueSun.value.set(0, -1, 0); U.uAir.value.set(0, 0, 0, 0); U.uWind.value.z = 1; U.uFog.value.z = 0.00012; }
   get isNight() { return this.night.value > 0.5; }
   /** 0 by day, 1 in full night. */
   get dark() { return this.night.value; }
@@ -86,5 +89,15 @@ void main(){
     U.uSunCol.value.multiplyScalar(T.MathUtils.clamp(Math.abs(dir.y + 0.05) * 26, 0.04, 1));
     U.uFog.value.x = A.fog + (B.fog - A.fog) * t;
     this.view.grade.exposure = A.exp + (B.exp - A.exp) * t;
+    this.overcast();
+  }
+  /** Clouds take the sun away and hand its light to the whole dome; fog and rain fill the air between things. */
+  private overcast() {
+    const a = this.air, c = a.cover, Z = U.uZenith.value, H = U.uHorizon.value, M = U.uAmbient.value, f = a.flash, dim = 1 - 0.3 * a.rain;
+    U.uAir.value.set(c, a.rain, a.wet, f); U.uWind.value.z = a.wind; U.uFog.value.x = U.uFog.value.x * (1 + 0.8 * c + 2.6 * a.rain) + a.haze * 0.0105; U.uFog.value.z = 0.00012 + a.haze * 0.0011 + a.rain * 0.0004;
+    if (c < 0.001 && f < 0.001) return;
+    const l = (Z.x + H.x) * 0.18 + (Z.y + H.y) * 0.24 + (Z.z + H.z) * 0.08, k = c * 0.88, grey = (v: T.Vector3, g: number) => v.set(v.x + (l * g * 0.93 - v.x) * k, v.y + (l * g * 0.98 - v.y) * k, v.z + (l * g * 1.08 - v.z) * k).multiplyScalar(dim), m = (M.x + M.y + M.z) / 3;
+    grey(Z, 0.72); grey(H, 1.02); M.set(M.x + (m * 0.97 - M.x) * k * 0.7, M.y + (m - M.y) * k * 0.7, M.z + (m * 1.06 - M.z) * k * 0.7).multiplyScalar(1 + 0.22 * c - 0.2 * a.rain); U.uGlow.value.multiplyScalar(1 - 0.93 * c); U.uSunCol.value.multiplyScalar(1 - 0.9 * c); U.uBounce.value.multiplyScalar(1 - 0.3 * c);
+    if (f > 0) { M.x += f * 0.55; M.y += f * 0.68; M.z += f * 0.95; H.x += f * 0.2; H.y += f * 0.25; H.z += f * 0.36; }
   }
 }

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { depthMaterial, material, U } from './glsl.js';
 import { face, LOOKS } from './faces.js';
+import { antlers, deer } from './deer.js';
 import { pack, type Pack } from './packs.js';
 import type { View } from './view.js';
 
@@ -189,7 +190,7 @@ export class CastRenderer {
   idle() { return Object.keys(LOOKS).some((k) => this.head(k)); }
   begin() { for (let i = 0; i < this.drawn.length; i++) this.drawn[i].n = 0; }
   push(part: string, row: number, low: boolean) {
-    if (part.startsWith('@')) this.head(part.slice(1)); else if (part.startsWith('+')) { if (!this.draw[part + 'full']) this.add(part, (this.data.parts[part] = pack(part.slice(1) as Pack))); } else if (part.endsWith('~') && !this.draw[part + 'full']) this.lean(part); const d = this.draw[part + (low ? 'low' : 'full')];
+    if (part.startsWith('@')) this.head(part.slice(1)); else if (part.startsWith('+')) { if (!this.draw[part + 'full']) this.add(part, (this.data.parts[part] = pack(part.slice(1) as Pack))); } else if (part === 'deer' || part === 'deerW' || part === 'antlers') { if (!this.draw[part + 'full']) this.add(part, (this.data.parts[part] = part === 'antlers' ? antlers() : deer(part === 'deerW'))); } else if (part.endsWith('~') && !this.draw[part + 'full']) this.lean(part); const d = this.draw[part + (low ? 'low' : 'full')];
     if (d.n < 96) d.rows.array[d.n++] = row;
   }
   set(row: number, slot: 0 | 1 | 2, x: number, y: number, z: number, w: number) {

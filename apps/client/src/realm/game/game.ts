@@ -13,19 +13,22 @@ import type { Hud } from '../ui/hud.js';
 import { Audio } from './audio.js';
 import { makeItem, RARITY, worth, type HeroId, type Item, type Side, type Swing } from './defs.js';
 import type { ArsenalSave } from './guns.js';
+import { Fauna } from './fauna.js';
 import { Hero } from './hero.js';
 import { Input } from './input.js';
 import { Rift } from './rift.js';
 import { Story, type StorySave } from './story.js';
 import { angle, clamp, Mob, Unit } from './unit.js';
+import { Tactics } from './tactics.js';
 import { War, type WarSave } from './war.js';
+import { Weather, type WeatherSave } from './weather.js';
 import { Works, type WorksSave } from './works.js';
 import { BRIDGE } from '../world/layout.js';
 import { len, len3 } from '../world/metric.js';
 
-export interface Settings { quality: 'auto' | Tier; sens: number; invert: boolean; shake: number; /** Lens blur. */ blur: boolean; /** The camera leaves the hero in key moments. */ scenes: boolean; master: number; effects: number; music: number; /** Who reads the lines: a voice of the device, the island's own, or nobody. */ voices: 'system' | 'own' | 'off'; speech: number; mute: boolean; fps: boolean }
-export const SETTINGS: Settings = { quality: 'auto', sens: 1, invert: false, shake: 1, blur: true, scenes: true, master: 0.6, effects: 0.8, music: 0.45, voices: 'system', speech: 0.9, mute: false, fps: false };
-export interface Save { v: 1; hero: HeroId; level: number; xp: number; points: number; perks: Record<string, number>; gear: Hero['gear']; bag: Item[]; potions: number; at: [number, number]; hour: number; time: number; kills: number; war: WarSave; arms?: ArsenalSave; works?: WorksSave; story?: StorySave }
+export interface Settings { quality: 'auto' | Tier; sens: number; invert: boolean; shake: number; /** Lens blur. */ blur: boolean; /** The camera leaves the hero in key moments. */ scenes: boolean; /** Lightning lights the screen up. */ flashes: boolean; /** The gamepad shakes with the blows. */ rumble: boolean; master: number; effects: number; music: number; /** Who reads the lines: a voice of the device, the island's own, or nobody. */ voices: 'system' | 'own' | 'off'; speech: number; mute: boolean; fps: boolean }
+export const SETTINGS: Settings = { quality: 'auto', sens: 1, invert: false, shake: 1, blur: true, scenes: true, flashes: typeof matchMedia === 'undefined' || !matchMedia('(prefers-reduced-motion: reduce)').matches, rumble: true, master: 0.6, effects: 0.8, music: 0.45, voices: 'system', speech: 0.9, mute: false, fps: false };
+export interface Save { v: 1; hero: HeroId; level: number; xp: number; points: number; perks: Record<string, number>; gear: Hero['gear']; bag: Item[]; potions: number; at: [number, number]; hour: number; time: number; kills: number; war: WarSave; arms?: ArsenalSave; works?: WorksSave; story?: StorySave; weather?: WeatherSave }
 export interface Hit { push?: number; stun?: number; heavy?: boolean; crit?: boolean; head?: boolean; dot?: boolean; dir?: [number, number]; at?: [number, number, number]; quiet?: boolean; shot?: boolean }
 type RGB = [number, number, number];
 /** Each hero's throat, against the one the cries were made with. */ const PITCH: Record<HeroId, number> = { guardian: 1, berserker: 0.9, arcanist: 1.13 };
@@ -37,7 +40,7 @@ export interface Trace { units: Array<{ unit: Mob; t: number; head: boolean }>; 
 const FLY = { q: new T.Quaternion(), q2: new T.Quaternion(), Z: new T.Vector3(0, 0, 1), v: new T.Vector3(), e: new T.Euler(), qa: new Float32Array(4), at: new Float32Array(3), zero: [0, 0, 0], id: [0, 0, 0, 1] };
 /** Rules of the island: who hits whom, what falls, and the passing of the day. */
 export class Game {
-  readonly fx: Fx; readonly solids: Solids; readonly ground: Ground; readonly nav: Nav; readonly input: Input; readonly audio: Audio; readonly war: War; readonly bolts: Bolts; readonly foci: Foci; readonly works: Works; readonly rift: Rift; readonly story: Story;
+  readonly fx: Fx; readonly solids: Solids; readonly ground: Ground; readonly nav: Nav; readonly input: Input; readonly audio: Audio; readonly war: War; readonly bolts: Bolts; readonly foci: Foci; readonly works: Works; readonly rift: Rift; readonly story: Story; readonly weather: Weather; readonly fauna: Fauna; readonly tactics: Tactics;
   hero!: Hero; mobs: Mob[] = []; fighters: Unit[] = []; hud!: Hud; mode: 'fight' | 'command' | 'talk' = 'fight'; /** A run of the Umbral opened from the menu: the campaign is left alone. */ arcade = false; time = 0; played = 0; paused = false; over = false; kills = 0; calm = 20; pathBudget = 2; settings: Settings = SETTINGS;
   /** Whatever a foot would rest on. */ readonly sole = (x: number, z: number, y: number) => this.solids.floor(x, z, y, 0.5);
   readonly eye = new T.Vector3(); private readonly frustum = new T.Frustum(); private readonly pm = new T.Matrix4(); private readonly sph = new T.Sphere();
@@ -51,15 +54,17 @@ export class Game {
     const D = engine.cast.data, inv = (b: number, y = 0): [number, number, number] => { const q = new T.Quaternion().fromArray(D.restQ, b * 4).invert(), v = new T.Vector3(0, y, 1 - y).applyQuaternion(q); return [v.x, v.y, v.z]; }; this.tips = { L: inv(7), R: inv(11) }; this.boss = inv(5, 1);
     const mat = material({ vert: 'out vec3 vP;out vec3 vN;void main(){vec4 w=modelMatrix*vec4(position,1.);vP=w.xyz;vN=normalize(mat3(modelMatrix)*normal);gl_Position=projectionMatrix*viewMatrix*w;}', frag: 'in vec3 vP;in vec3 vN;uniform vec4 uHot;void main(){vec3 n=normalize(vN);vec3 c=light(vec3(.14,.13,.12),n,vP,.9,0.,1.,0.,1.);float k=texture(uNoise,vN.xy*.8+vN.z).r;c+=uHot.rgb*smoothstep(.45,.62,k)*uHot.a;outColor=vec4(applyFog(c,vP),1.);}', uniforms: { uHot: { value: new T.Vector4(5, 1.4, 0.2, 1) } } });
     for (let i = 0; i < 4; i++) { const g = new T.IcosahedronGeometry(1, 1), p = g.attributes.position as T.BufferAttribute; for (let k = 0; k < p.count; k++) { const s = 0.8 + 0.3 * Math.abs(Math.sin(p.getX(k) * 9.1 + p.getY(k) * 7.3 + p.getZ(k) * 5.7)); p.setXYZ(k, p.getX(k) * s, p.getY(k) * s, p.getZ(k) * s); } g.computeVertexNormals(); const m = new T.Mesh(g, mat); m.visible = false; m.renderOrder = 8; m.frustumCulled = false; m.layers.enable(2); engine.view.scene.add(m); this.boulders.push(m); }
-    this.war = new War(this); this.works = new Works(this); this.rift = new Rift(this); this.story = new Story(this);
+    this.war = new War(this); this.works = new Works(this); this.rift = new Rift(this); this.story = new Story(this); this.weather = new Weather(this); this.fauna = new Fauna(this); this.tactics = new Tactics(this);
   }
 
   begin(id: HeroId, save: Save | null) {
     const at = save?.at ?? [36, 912]; this.hero = new Hero(this, id, at[0], at[1]); const h = this.hero;
     if (save) { Object.assign(h, { level: save.level, xp: save.xp, points: save.points, perks: save.perks, gear: save.gear, bag: save.bag, potions: save.potions }); h.refresh(); h.hp = h.max; this.engine.sky.hour = save.hour; this.played = save.time; this.kills = save.kills; h.arms.begin(save.arms); this.works.begin(save.works); } else this.engine.sky.hour = 7.4;
-    this.war.begin(save?.war ?? null); this.story.begin(save?.story, !!save); h.refresh(); h.hp = h.max; this.fighters = [h, ...this.mobs]; h.camYaw = h.yaw = save ? h.camYaw : Math.PI; this.saveT = 15;
+    this.weather.begin(save?.weather); this.war.begin(save?.war ?? null); this.story.begin(save?.story, !!save); h.refresh(); h.hp = h.max; this.fighters = [h, ...this.mobs]; h.camYaw = h.yaw = save ? h.camYaw : Math.PI; this.saveT = 15;
   }
-  save(): Save { const h = this.hero; return { v: 1, hero: h.def.id, level: h.level, xp: h.xp, points: h.points, perks: h.perks, gear: h.gear, bag: h.bag, potions: h.potions, at: [h.x, h.z], hour: this.engine.sky.hour, time: this.played, kills: this.kills, war: this.war.save(), arms: h.arms.save(), works: this.works.save(), story: this.story.save() }; }
+  save(): Save { const h = this.hero; return { v: 1, hero: h.def.id, level: h.level, xp: h.xp, points: h.points, perks: h.perks, gear: h.gear, bag: h.bag, potions: h.potions, at: [h.x, h.z], hour: this.engine.sky.hour, time: this.played, kills: this.kills, war: this.war.save(), arms: h.arms.save(), works: this.works.save(), story: this.story.save(), weather: this.weather.save() }; }
+  /** Hours that go by all at once: a night's sleep, a journey. */
+  pass(hours: number) { this.engine.sky.update(hours); this.weather.pass(hours); this.engine.sky.update(0); }
   /** A run of the Umbral straight from the menu, with a hero already seasoned. */
   plunge() { const h = this.hero; h.level = 6; h.points = 5; h.potions = 3; h.refresh(); h.hp = h.max; h.arms.give('colmillo'); this.rift.enter({ title: 'El Umbral', waves: 0, level: 1 }); }
   store() { if (this.arcade || this.rift.on || this.mode === 'talk') return; try { localStorage.setItem('fmr-realm', JSON.stringify(this.save())); } catch { /* private mode: the session simply is not kept */ } }
@@ -119,7 +124,7 @@ export class Game {
     if (u === this.hero) { const h = this.hero, t = a.aim && !h.act ? a.aim : [h.aim.x, h.aim.y, h.aim.z], dx = t[0] - o.x, dy = t[1] - o.y, dz = t[2] - o.z, d = len3(dx, dy, dz) || 1, axe = s.clip === 'Throw', heavy = !!s.heavy, v = axe ? 27 : heavy ? 85 : 52; this.shoot({ k: axe ? 'axe' : heavy ? 'lance' : 'orb', ...o, vx: (dx / d) * v, vy: (dy / d) * v + (axe ? d * 0.12 : 0), vz: (dz / d) * v, g: axe ? 6 : 0, dmg: D, from: u, pierce: heavy || axe, push: s.push, stun: s.stun, crit: a.crit }); h.kick += heavy ? 0.9 : 0.25; this.audio.at(axe ? 'swing' : heavy ? 'ice' : 'cast', o.x, o.y, o.z, 0.75); return; }
     if (s.laser && a.aim) { const dx = a.aim[0] - o.x, dy = a.aim[1] - o.y, dz = a.aim[2] - o.z, d = len3(dx, dy, dz) || 1, v = 110; this.shoot({ k: 'arrow', ...o, vx: (dx / d) * v, vy: (dy / d) * v, vz: (dz / d) * v, g: 0, dmg: D, from: u, pierce: false, push: s.push, stun: s.stun }); this.bolts.tracer([o.x, o.y, o.z], [o.x + (dx / d) * (d + 6), o.y + (dy / d) * (d + 6), o.z + (dz / d) * (d + 6)], [1.6, 0.25, 0.7], 0.05, 0.22); this.audio.at('ojo', o.x, o.y, o.z, 0.6); return; }
     const t = (u as Mob).target, aim = t && t.alive ? [t.x, t.y + t.tall * 0.62, t.z] : a.aim!, v = s.kind === 'arrow' ? 44 : s.kind === 'rock' ? 23 : s.burst ? 25 : 19, d0 = len(aim[0] - o.x, aim[2] - o.z), tt = d0 / v, near = this.hero.focus > 0 ? 0.4 : 0; if (t) { aim[0] += (t.vx + t.kx) * tt * 0.8; aim[2] += (t.vz + t.kz) * tt * 0.8; }
-    const err = s.kind === 'arrow' ? (u.side === 0 ? 0.35 : 0.55 + near) * (d0 / 25) : 0.3; aim[0] += (Math.random() - 0.5) * 2 * err; aim[2] += (Math.random() - 0.5) * 2 * err; const dx = aim[0] - o.x, dy = aim[1] - o.y, dz = aim[2] - o.z, g = s.kind === 'arrow' ? 9.8 : s.kind === 'rock' ? 12 : 0, h = len(dx, dz) || 1, q = h / v;
+    const err = s.kind === 'arrow' ? (u.side === 0 ? 0.35 : 0.55 + near) * (d0 / 25) * (1 + this.weather.sway) : 0.3; aim[0] += (Math.random() - 0.5) * 2 * err; aim[2] += (Math.random() - 0.5) * 2 * err; const dx = aim[0] - o.x, dy = aim[1] - o.y, dz = aim[2] - o.z, g = s.kind === 'arrow' ? 9.8 : s.kind === 'rock' ? 12 : 0, h = len(dx, dz) || 1, q = h / v;
     this.shoot({ k: s.kind === 'arrow' ? 'arrow' : s.kind === 'rock' ? 'rock' : 'ember', ...o, vx: (dx / h) * v, vy: dy / Math.max(0.05, q) + 0.5 * g * q, vz: (dz / h) * v, g, dmg: D, from: u, pierce: false, push: s.push, stun: s.stun }); this.audio.at(s.kind === 'arrow' ? 'bow' : 'cast', o.x, o.y, o.z, 0.7);
   }
   shoot(s: Omit<Shot, 'hit' | 'row' | 'life' | 'blast' | 'crit'> & { crit?: boolean; blast?: number }) { if (this.shots.length > 60) return; this.shots.push({ life: 4, hit: new Set(), blast: s.k === 'rock' ? 3 : s.k === 'ember' ? 1.5 : 0, crit: false, ...s, row: s.k === 'arrow' || s.k === 'axe' ? this.engine.cast.alloc() : -1 }); }
@@ -130,6 +135,7 @@ export class Game {
       a.hit.add(o); this.hurt(o, s.dmg * a.mult, u, { push: s.push, stun: s.stun, heavy: s.heavy, crit: a.crit });
     }
     if (u.side === 1 && this.works.list.length && !a.hit.has(u)) { const x = u.x + Math.sin(u.yaw) * s.reach * 0.75, z = u.z + Math.cos(u.yaw) * s.reach * 0.75; if (this.works.hit(x, u.y + 1, z, s.dmg * a.mult * (s.heavy ? 1.6 : 1), 0.5)) a.hit.add(u); }
+    if (u === this.hero && !this.beyond && this.fauna.strike(u.x + Math.sin(u.yaw) * s.reach * 0.6, u.y + 1, u.z + Math.cos(u.yaw) * s.reach * 0.6, s.reach * 0.55)) a.hit.add(u);
     if (u.side === 0 && !a.hit.has(u)) { const x = u.x + Math.sin(u.yaw) * s.reach * 0.7, z = u.z + Math.cos(u.yaw) * s.reach * 0.7; if (this.war.hitGate(x, u.y + 1.2, z, s.dmg * a.mult * (s.heavy ? 1.6 : 1))) a.hit.add(u); }
   }
   /** Round blow with falloff. */
@@ -150,7 +156,7 @@ export class Game {
     } else {
       const m = t as Mob; if (m.asleep) { m.rouse(src, 0); return 0; } if (m.leave > 0) return 0;
       if (m.ward > 0 && !o.dot) { m.ward -= raw * (o.head || o.crit ? 1.3 : 1); m.lastHit = 0; m.barT = 5; m.lastFrom = src ?? m.lastFrom; this.fx.emit(5, at[0], at[1], at[2], { n: 5, v: 2.4, s: 0.12, life: 0.35, c: [0.35, 0.65, 1.7] }); if (src === h) { this.hud.number(t.x, t.y + t.tall + 0.15, t.z, Math.round(raw), 'ward'); this.hud.mark('hit'); } if (src?.side === 0) m.rouse(src, 20); if (m.ward <= 0) { m.ward = 0; m.stun = m.spec.boss ? 1.1 : 1.8; m.cancel(); this.audio.at('caeEscudo', t.x, ey, t.z, 1); this.word3(t, 'Escudo roto'); this.fx.emit(5, t.x, ey, t.z, { n: 34, v: 5, s: 0.16, life: 0.6, c: [0.35, 0.65, 1.7] }); this.fx.flashLight(t.x, ey, t.z, 9, [2, 4, 11], 0.3); } else this.audio.at('block', t.x, ey, t.z, 0.4); return 1; } if (t.side === 0) dmg /= this.war.might(); else if (m.elite === 'pétreo') dmg *= 0.62;
-      if (t.blocking && front && !o.dot && !t.frozen) { if (!o.heavy) { dmg *= 0.22; t.poise += raw * 0.9; this.fx.hit(at[0], at[1], at[2], [-dir[0], 0.3, -dir[1]], 'metal'); this.audio.at('block', t.x, ey, t.z, 0.8); t.fig?.action('Block_Hit', 1.7, true); if (t.poise > t.spec.poise * 2.2) { t.poise = 0; t.stun = 1.1; t.blocking = false; this.word3(t, 'Guardia rota'); } } else { t.blocking = false; t.stun = 1.3; dmg *= 1.15; this.audio.at('break', t.x, ey, t.z, 0.9); if (src === h) this.word3(t, 'Guardia rota'); } }
+      if (t.blocking && front && !o.dot && !t.frozen && !(o.head && o.shot)) { if (!o.heavy) { dmg *= 0.22; t.poise += raw * 0.9; this.fx.hit(at[0], at[1], at[2], [-dir[0], 0.3, -dir[1]], 'metal'); this.audio.at('block', t.x, ey, t.z, 0.8); t.fig?.action('Block_Hit', 1.7, true); if (t.poise > t.spec.poise * 2.2) { t.poise = 0; t.stun = 1.1; t.blocking = false; this.word3(t, 'Guardia rota'); } } else { t.blocking = false; t.stun = 1.3; dmg *= 1.15; this.audio.at('break', t.x, ey, t.z, 0.9); if (src === h) this.word3(t, 'Guardia rota'); } }
       if (t.frozen > 0 && !o.dot) { dmg *= 1.35; if (o.heavy) { t.frozen = 0; this.fx.emit(5, t.x, ey, t.z, { n: 24, v: 5, s: 0.12, life: 0.5, c: [0.6, 0.9, 1.3] }); this.audio.at('ice', t.x, ey, t.z, 0.8); } }
       if (o.head) dmg *= h.has('hunter') && src === h ? 3 : 1.7; if (o.crit) dmg *= 1.85; if (src === h && h.riposte > 0 && !o.dot) dmg *= 1.4 + (h.perks.parry ?? 0) * 0.2; if (m.spec.id === 'colossus' && !m.stun && !o.dot) dmg *= 0.75;
       if (src?.side === 0 && m.side !== 0) m.rouse(src, 20);
@@ -165,7 +171,7 @@ export class Game {
     if (t.hp <= 0 && !(t.side === 1 && this.story.spare(t as Mob))) this.killed(t, src); return dmg;
   }
   private word3(t: Unit, s: string) { this.hud.number(t.x, t.y + t.tall + 0.35, t.z, s, 'word'); }
-  private storm(t: Mob, dmg: number) { let from: Unit = t, n = 0; for (const m of this.mobs) { if (n >= 2) break; if (m === t || !m.alive || m.side === 0 || m.distTo(from) > 9) continue; n++; for (let k = 0; k <= 10; k++) { const q = k / 10; this.fx.emit(2, from.x + (m.x - from.x) * q + (Math.random() - 0.5) * 0.4, from.y + 1.2 + (m.y - from.y) * q + (Math.random() - 0.5) * 0.4, from.z + (m.z - from.z) * q, { v: 0.1, s: 0.12, life: 0.16, c: [0.5, 0.75, 1.6] }); } this.fx.flashLight(m.x, m.y + 1.2, m.z, 9, [3, 5, 10], 0.15); this.hurt(m, dmg, this.hero, { stun: 0.5, quiet: true, dot: true }); this.audio.at('spark', m.x, m.y + 1, m.z, 0.8); from = m; } }
+  private storm(t: Mob, dmg: number) { let from: Unit = t, n = 0; for (const m of this.mobs) { if (n >= 2 + +this.weather.live) break; if (m === t || !m.alive || m.side === 0 || m.distTo(from) > 9) continue; n++; for (let k = 0; k <= 10; k++) { const q = k / 10; this.fx.emit(2, from.x + (m.x - from.x) * q + (Math.random() - 0.5) * 0.4, from.y + 1.2 + (m.y - from.y) * q + (Math.random() - 0.5) * 0.4, from.z + (m.z - from.z) * q, { v: 0.1, s: 0.12, life: 0.16, c: [0.5, 0.75, 1.6] }); } this.fx.flashLight(m.x, m.y + 1.2, m.z, 9, [3, 5, 10], 0.15); this.hurt(m, dmg, this.hero, { stun: 0.5, quiet: true, dot: true }); this.audio.at('spark', m.x, m.y + 1, m.z, 0.8); from = m; } }
 
   killed(t: Unit, src: Unit | null) {
     const h = this.hero; t.hp = 0;
@@ -175,7 +181,7 @@ export class Game {
     this.kills++; const lv = m.level, mult = (m.elite ? 2.6 : 1) * (1 + (h.perks.loot ?? 0) * 0.12), mine = src === h || !src; h.gain(Math.round(m.spec.xp * (1 + (lv - 1) * 0.16) * (m.elite ? 2 : 1) * (mine ? 1 : 0.6))); if (mine && src) { h.addFury(6); this.hud.feed(m.title || m.name, 'kill'); }
     const gold = Math.round(m.spec.gold * (1 + (lv - 1) * 0.14) * mult * (0.7 + Math.random() * 0.6)); if (gold > 0) this.drop({ kind: 'gold', n: gold }, m); const big = m.spec.boss || m.spec.id === 'captain' || m.spec.id === 'alpha', luck = (h.perks.loot ?? 0) + (m.spec.boss ? 3 : big ? 1.5 : m.elite ? 1 : 0); if (Math.random() < 0.1) this.drop({ kind: 'potion', n: 1 }, m); const sh = !h.arms.own.size || m.beast ? 0 : m.spec.boss ? 14 : m.spec.id === 'captain' ? 7 : m.elite ? 3 : Math.random() < 0.16 ? 1 : 0; if (sh) this.drop({ kind: 'shard', n: sh }, m); const n = m.spec.boss ? 3 : big ? 2 : m.elite ? 1 : Math.random() < 0.11 + (h.perks.loot ?? 0) * 0.03 ? 1 : 0; for (let i = 0; i < n; i++) this.drop({ kind: 'item', n: 1, item: makeItem(Math.max(1, Math.round((lv + h.level) / 2)), luck, undefined, m.spec.boss ? 3 : big ? 2 : m.elite ? 1 : 0) }, m);
     if (mine && src && h.has('nova')) { this.fx.boom(m.x, m.y + 0.8, m.z, 2.2, [1, 0.4, 0.08]); this.area(h, m.x, m.y + 1, m.z, 3.4, 22 * h.damage(), { push: 3, stun: 0.3, quiet: true, dot: false }); } if (m.elite === 'ardiente') { this.fx.boom(m.x, m.y + 0.6, m.z, 2.6, [1, 0.35, 0.06]); this.area(m, m.x, m.y + 1, m.z, 3.6, 20 * m.power, { push: 5, stun: 0.4 }); }
-    if (m.spec.boss) { this.slowmo(0.25, 1.8); h.shake = 1; h.rig.stage(m, 2.8); this.audio.play('horn', 0.7); } this.war.slain(m); this.story.slain(m);
+    if (m.spec.boss) { this.slowmo(0.25, 1.8); h.shake = 1; h.rig.stage(m, 2.8); this.audio.play('horn', 0.7); } this.war.slain(m); this.story.slain(m); this.tactics.fallen(m);
   }
   drop(d: Pick<Drop, 'kind' | 'n' | 'item'>, at: { x: number; y: number; z: number }) { const a = Math.random() * 6.28, v = 1.2 + Math.random() * 1.6; this.drops.push({ ...d, x: at.x, y: at.y + 1, z: at.z, vx: Math.sin(a) * v, vy: 3.4 + Math.random(), vz: Math.cos(a) * v, t: 0 }); }
 
@@ -183,12 +189,12 @@ export class Game {
   update(real: number) {
     const h = this.hero, V = this.engine.view, C = V.camera; let dt = real; if ((this.slowT -= real) > 0) dt *= this.slow; if ((this.freeze -= real) > 0) dt *= 0.04; this.time += dt; this.played += real; this.pathBudget = 2; this.input.sens = this.settings.sens; this.input.invert = this.settings.invert;
     this.eye.copy(C.position); this.frustum.setFromProjectionMatrix(this.pm.multiplyMatrices(C.projectionMatrix, C.matrixWorldInverse)); this.engine.cast.begin(); const F = this.fighters; F.length = 0; F.push(h); for (const m of this.mobs) F.push(m);
-    for (const m of this.claims) if (!m.alive || (!m.act && m.cool > 0.25 && m.cool < 1.4) || m.target !== h) this.claims.delete(m);
+    for (const m of this.claims) if (!m.alive || (!m.act && m.cool > 0.25 && m.cool < 1.4) || m.target !== h || m.distTo(h) > 40) this.claims.delete(m);
     for (let k = this.soon.length - 1; k >= 0; k--) if ((this.soon[k].t -= dt) <= 0) this.soon.splice(k, 1)[0].f();
     h.update(dt, real); let i = 0, heat = false; for (const m of this.mobs) { if (m.update(dt)) this.mobs[i++] = m; else m.dispose(); if (m.alive && m.side !== 0 && m.target && m.alert > 0 && m.dist < 46) heat = true; } this.mobs.length = i; this.calm = heat ? 0 : this.calm + real;
-    this.fly(dt); this.loot(dt); if (this.rift.on) this.rift.update(dt, real); else { this.war.update(dt, real); this.works.update(dt); } this.story.update(dt, real); if (this.mode === 'command') this.command(real); else U.uClear.value.w = Math.max(0, U.uClear.value.w - real * 3);
+    this.fly(dt); this.loot(dt); if (this.rift.on) this.rift.update(dt, real); else { this.war.update(dt, real); this.works.update(dt); this.fauna.update(dt); this.tactics.update(dt); } this.story.update(dt, real); if (this.mode === 'command') this.command(real); else U.uClear.value.w = Math.max(0, U.uClear.value.w - real * 3);
     this.marks(); this.engine.cast.end();
-    const night = this.engine.sky.isNight; this.engine.sky.update(this.beyond ? 0 : (dt / 62) * (night ? 1.7 : 1)); if (this.beyond) this.rift.sky(); DAY.value = T.MathUtils.smoothstep(U.uSunCol.value.x, 0.6, 2.6);
+    const night = this.engine.sky.isNight; const hours = this.beyond ? 0 : (dt / 62) * (night ? 1.7 : 1); this.weather.update(dt, hours); this.engine.sky.update(hours); if (this.beyond) this.rift.sky(); DAY.value = T.MathUtils.smoothstep(U.uSunCol.value.x, 0.6, 2.6);
     this.focus.set(h.x, h.y, h.z); if (this.mode === 'command') this.focus.set(this.cmd.x, this.ground.y(this.cmd.x, this.cmd.z), this.cmd.z); else { const a = this.mode === 'fight' ? h.rig.heading : C.rotation.y - Math.PI, k = 9 * Math.cos(C.rotation.x); this.focus.x += Math.sin(a) * k; this.focus.z += Math.cos(a) * k; }
     V.grade.hurt = Math.max(h.hp < h.max * 0.28 && !h.dead ? 0.3 + 0.12 * Math.sin(this.time * 5) : 0, V.grade.hurt - real * 1.2); V.grade.focus += ((h.focus > 0 && this.slowT > 0 ? 1 : 0) - V.grade.focus) * Math.min(1, real * 9); V.grade.saturation = h.dead ? 0.25 : 1;
     this.fx.update(dt, C.position); this.bolts.update(dt); this.audio.update(real);
@@ -220,6 +226,7 @@ export class Game {
       s.x += ux * ht; s.y += uy * ht; s.z += uz * ht;
       if (hit) { s.hit.add(hit); this.hurt(hit, s.dmg, s.from, { push: s.push, stun: s.stun, heavy: s.k === 'rock' || s.k === 'lance', crit: s.crit, head: head && !hit.spec.boss, dir: [ux, uz], at: [s.x, s.y, s.z], shot: true }); if (s.from === this.hero && s.k === 'orb') { hit.burn = Math.max(hit.burn, 1.6); hit.burnDps = s.dmg * 0.12; } if (!s.pierce) end = true; }
       else if (wall < st - 1e-3) { if (s.from.side === 1 && this.works.list.length) this.works.hit(s.x, s.y, s.z, s.dmg * 0.7, 0.4); if (s.from.side === 0) this.war.hitGate(s.x, s.y, s.z, s.dmg * 0.7); if (s.k === 'axe' && !s.back) { s.back = true; s.hit.clear(); this.fx.hit(s.x, s.y, s.z, [-ux, 0.3, -uz], 'stone'); this.audio.at('block', s.x, s.y, s.z, 0.5); } else { end = true; if (s.k === 'arrow') { this.fx.hit(s.x, s.y, s.z, [-ux, 0.4, -uz], 'wood', 0.6); this.audio.at('thud', s.x, s.y, s.z, 0.5); } } }
+      if (s.from.side === 0 && !this.beyond && this.fauna.strike(s.x, s.y, s.z, 0.35) && !s.pierce) end = true;
       if (s.k === 'axe' && !s.back && s.life < 3.1) { s.back = true; s.hit.clear(); }
       if (s.k === 'orb') { this.fx.emit(2, s.x, s.y, s.z, { n: 2, v: 0.4, s: 0.13, life: 0.22, c: [1, 0.42, 0.1] }); this.fx.lamps.push({ x: s.x, y: s.y, z: s.z, r: 8, c: [5, 2, 0.4] }); if (end) { this.fx.boom(s.x, s.y - 0.4, s.z, 0.7, [1, 0.45, 0.12]); this.audio.at('burst', s.x, s.y, s.z, 0.5); } }
       else if (s.k === 'lance') { this.fx.emit(5, s.x, s.y, s.z, { n: 3, v: 0.5, s: 0.16, life: 0.4, c: [0.5, 0.85, 1.4] }); this.fx.lamps.push({ x: s.x, y: s.y, z: s.z, r: 10, c: [1.5, 3, 6] }); if (hit && !hit.spec.boss) hit.frozen = Math.max(hit.frozen, 1.1); if (end) this.fx.boom(s.x, s.y - 0.4, s.z, 1, [0.5, 0.8, 1.4]); }
