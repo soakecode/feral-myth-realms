@@ -6,6 +6,7 @@ import type { Cost } from './defs.js';
 import type { Game } from './game.js';
 import { angle, clamp, type Unit } from './unit.js';
 import type { Zone } from './war.js';
+import { len, len3 } from '../world/metric.js';
 
 export type PieceId = 'wall' | 'gate' | 'barricade' | 'spikes' | 'brazier' | 'ballista' | 'platform' | 'ramp';
 export interface PieceDef { name: string; text: string; cost: Cost; hp: number; /** width, height, depth in metres */ size: [number, number, number]; /** svg path, 24x24, stroke only */ icon: string }
@@ -102,7 +103,7 @@ function platform(b: Builder) {
 function ramp(b: Builder) {
   // collision steps straddle the slope so feet never stray more than 0.2 m from the planks
   for (let k = 0; k < 7; k++) b.solid(0, -0.3, -2 + ((k + 0.5) * 4) / 7, 2, 0.3 + (k + 0.5) * 0.4, 4 / 7 + 0.01);
-  const L = Math.hypot(4, DECK), ny = 4 / L, nz = -DECK / L;
+  const L = len(4, DECK), ny = 4 / L, nz = -DECK / L;
   b.quad([-1, 0.02, -2], [1, 0.02, -2], [1, DECK, 2], [-1, DECK, 2], [0, ny, nz], M.wood, 0.9, [0, 0, 0, 2, L, 2, L, 0]);
   for (let k = 1; k < 9; k++) { const z = -2 + k * 0.45, y = ((z + 2) / 4) * DECK; b.beam([-1, y + 0.03, z], [1, y + 0.03, z], 0.08, M.wood, 0.6); }
   for (const s of [-1, 1]) {
@@ -117,7 +118,7 @@ const MODEL: Record<PieceId, (b: Builder) => void> = { wall, gate: gatePosts, ba
 // ---- footprints ------------------------------------------------------------------------------
 /** Horizontal distance from a point to a w × d rectangle turned by (c, s). */
 function rectDist(px: number, pz: number, x: number, z: number, c: number, s: number, hw: number, hd: number) {
-  const dx = px - x, dz = pz - z; return Math.hypot(Math.max(0, Math.abs(dx * c - dz * s) - hw), Math.max(0, Math.abs(dx * s + dz * c) - hd));
+  const dx = px - x, dz = pz - z; return len(Math.max(0, Math.abs(dx * c - dz * s) - hw), Math.max(0, Math.abs(dx * s + dz * c) - hd));
 }
 const distTo = (p: Piece, x: number, z: number) => rectDist(x, z, p.x, p.z, p.c, p.s, PIECES[p.id].size[0] / 2, PIECES[p.id].size[2] / 2);
 /** True when two rectangles sink into each other by more than a corner joint. */
@@ -182,7 +183,7 @@ export class Works {
     const a = this.g.hero.aim; let best: Piece | null = null, bs = reach;
     for (let i = 0; i < this.list.length; i++) {
       const p = this.list[i]; if (Math.abs(p.x - a.x) > 6 || Math.abs(p.z - a.z) > 6) continue;
-      const lo = p.y + under(p.id), hi = p.y + PIECES[p.id].size[1], d = Math.hypot(distTo(p, a.x, a.z), Math.max(0, lo - a.y, a.y - hi));
+      const lo = p.y + under(p.id), hi = p.y + PIECES[p.id].size[1], d = len(distTo(p, a.x, a.z), Math.max(0, lo - a.y, a.y - hi));
       if (d <= bs) { bs = d; best = p; }
     }
     return best;
@@ -195,7 +196,7 @@ export class Works {
   private snap(id: PieceId) {
     this.snapped = false; const x = this.gx, z = this.gz, yaw = this.gyaw, w = PIECES[id].size[0]; let best = wallKind(id) ? 1.2 : 1.6;
     if (!wallKind(id) && id !== 'platform' && id !== 'ramp') return;
-    const consider = (cx: number, cz: number, cy: number, a: number) => { const d = Math.hypot(cx - x, cz - z); if (d < best) { best = d; this.gx = cx; this.gz = cz; this.gy = cy; this.gyaw = angle(a); this.snapped = true; } };
+    const consider = (cx: number, cz: number, cy: number, a: number) => { const d = len(cx - x, cz - z); if (d < best) { best = d; this.gx = cx; this.gz = cz; this.gy = cy; this.gyaw = angle(a); this.snapped = true; } };
     for (const n of this.list) {
       if (Math.abs(n.x - x) > 8 || Math.abs(n.z - z) > 8) continue;
       if (wallKind(id)) {
@@ -219,11 +220,11 @@ export class Works {
   /** Poses the ghost where the player looks and works out whether it may go there. */
   private evaluate(id: PieceId) {
     const g = this.g, h = g.hero, a = h.aim, d = PIECES[id], [w, tall, deep] = d.size;
-    let dx = a.x - h.x, dz = a.z - h.z; const far = Math.hypot(dx, dz); if (far > 14) { dx *= 14 / far; dz *= 14 / far; }
+    let dx = a.x - h.x, dz = a.z - h.z; const far = len(dx, dz); if (far > 14) { dx *= 14 / far; dz *= 14 / far; }
     this.gx = h.x + dx; this.gz = h.z + dz; this.gy = g.solids.floor(this.gx, this.gz, Math.min(a.y, h.y + 3.2), 0.35); this.gyaw = angle(Math.round(h.camYaw / STEP) * STEP + this.rot);
     this.snap(id);
     const x = this.gx, y = this.gy, z = this.gz, c = Math.cos(this.gyaw), s = Math.sin(this.gyaw), zone = g.war.near;
-    if (!zone || zone.owner !== 0 || Math.hypot(x - zone.p.x, z - zone.p.z) > zone.p.r + 26) { this.why = 'Construye dentro de un lugar tuyo'; return; }
+    if (!zone || zone.owner !== 0 || len(x - zone.p.x, z - zone.p.z) > zone.p.r + 26) { this.why = 'Construye dentro de un lugar tuyo'; return; }
     let n = 0; for (const p of this.list) if (p.zone === zone) n++; if (n >= MAX_PER_ZONE) { this.why = 'Aquí no caben más defensas'; return; }
     const ground = g.ground.y(x, z), deck = this.onDeck(x, z, y);
     if (!deck) {
@@ -267,7 +268,7 @@ export class Works {
   // ---- pieces --------------------------------------------------------------------------------
   private add(id: PieceId, x: number, y: number, z: number, yaw: number, hp: number, done: boolean) {
     const g = this.g, view = g.engine.view, d = PIECES[id], group = this.groups; this.groups += 2;
-    let zone = g.war.zones[0], best = Infinity; for (const q of g.war.zones) { const k = Math.hypot(q.p.x - x, q.p.z - z) - q.p.r; if (k < best) { best = k; zone = q; } }
+    let zone = g.war.zones[0], best = Infinity; for (const q of g.war.zones) { const k = len(q.p.x - x, q.p.z - z) - q.p.r; if (k < best) { best = k; zone = q; } }
     const grow = { value: new T.Vector2(y - 0.6, done ? 90 : 0) };
     const b = new Builder(g.solids, x, y, z, yaw, group, group); MODEL[id](b);
     const meshes = [b.mesh(view, zone.col, { uGrow: grow })];
@@ -403,19 +404,19 @@ export class Works {
       p.scan = 0.5; p.target = null; let best = 46;
       for (const m of g.mobs) {
         if (m.side !== 1 || !m.alive || m.asleep || m.hidden) continue;
-        const dx = m.x - p.x, dy = m.y + m.tall * 0.6 - y, dz = m.z - p.z, d = Math.hypot(dx, dy, dz); if (d >= best || d < 1.5) continue;
+        const dx = m.x - p.x, dy = m.y + m.tall * 0.6 - y, dz = m.z - p.z, d = len3(dx, dy, dz); if (d >= best || d < 1.5) continue;
         if (g.solids.ray(p.x, y, p.z, dx / d, dy / d, dz / d, d) > d - 0.9) { best = d; p.target = m; }
       }
     }
     const t = p.target; if (!t || !t.alive || t.hidden) return;
     // lead the walker by the flight time of the bolt
     const speed = 62, drop = 9.8; let tx = t.x, tz = t.z;
-    for (let k = 0; k < 2; k++) { const q = Math.hypot(tx - p.x, tz - p.z) / speed; tx = t.x + (t.vx + t.kx) * q; tz = t.z + (t.vz + t.kz) * q; }
+    for (let k = 0; k < 2; k++) { const q = len(tx - p.x, tz - p.z) / speed; tx = t.x + (t.vx + t.kx) * q; tz = t.z + (t.vz + t.kz) * q; }
     const want = Math.atan2(tx - p.x, tz - p.z), off = angle(want - head.yaw), max = 4.5 * dt;
     head.yaw = angle(head.yaw + clamp(off, -max, max)); if (Math.abs(angle(head.yaw - head.drawn)) > 0.01) this.turn(p, head);
     if (p.cool > 0 || Math.abs(off) > 0.16) return;
     p.cool = 1.9;
-    const x = p.x + Math.sin(want) * 0.95, z = p.z + Math.cos(want) * 0.95, dx = tx - x, dz = tz - z, flat = Math.hypot(dx, dz) || 1, q = flat / speed;
+    const x = p.x + Math.sin(want) * 0.95, z = p.z + Math.cos(want) * 0.95, dx = tx - x, dz = tz - z, flat = len(dx, dz) || 1, q = flat / speed;
     g.shoot({ k: 'arrow', x, y, z, vx: (dx / flat) * speed, vy: (t.y + t.tall * 0.6 - y) / Math.max(0.05, q) + 0.5 * drop * q, vz: (dz / flat) * speed, g: drop, dmg: 42 * (1 + g.hero.level * 0.06), from: g.hero, pierce: true, push: 3, stun: 0.3 });
     g.audio.at('ballesta', p.x, y, p.z, 0.9);
   }

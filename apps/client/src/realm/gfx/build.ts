@@ -14,7 +14,7 @@ export interface BoxOpt { t?: TintIn; solid?: boolean; rot?: number; ao?: number
 
 /** Assembles real-size carpentry and masonry into one mesh, registering collisions as it goes. */
 export class Builder {
-  private readonly p: number[] = []; private readonly n: number[] = []; private readonly u: number[] = []; private readonly c: number[] = []; private readonly l: number[] = []; private readonly i: number[] = [];
+  private readonly p: number[] = []; private readonly n: number[] = []; private readonly u: number[] = []; private readonly c: number[] = []; private readonly l: number[] = []; private readonly e: number[] = []; private readonly i: number[] = [];
   readonly fires: Fire[] = [];
   readonly r: () => number;
   private f = { x: 0, y: 0, z: 0, c: 1, s: 0, yaw: 0 };
@@ -29,9 +29,12 @@ export class Builder {
   ground(x: number, z: number) { const w = this.w([x, 0, z]); return this.solids ? this.solids.ground.y(w[0], w[2]) - this.f.y : 0; }
   private rgb(t: TintIn): V { return typeof t === 'number' ? [t, t, t] : t; }
 
-  quad(a: V, b: V, c: V, d: V, nrm: V, layer: number, tint: TintIn = 1, uv?: number[], ao: number[] = [1, 1, 1, 1]) {
+  /** `edge` names the sides that end in a corner of the piece: all of them, only the two across it, or none. */
+  quad(a: V, b: V, c: V, d: V, nrm: V, layer: number, tint: TintIn = 1, uv?: number[], ao: number[] = [1, 1, 1, 1], edge: 'all' | 'ends' | 'none' = 'all') {
     const o = this.p.length / 3, k = 1 / SCALE[layer], j = 0.94 + this.r() * 0.12, t = this.rgb(tint), f = this.f, N = [nrm[0] * f.c + nrm[2] * f.s, nrm[1], -nrm[0] * f.s + nrm[2] * f.c], q = [a, b, c, d].map((v) => this.w(v));
-    q.forEach((v, m) => { this.p.push(...v); this.n.push(N[0] * 127, N[1] * 127, N[2] * 127, 0); this.u.push((uv ? uv[m * 2] : 0) * k, (uv ? uv[m * 2 + 1] : 0) * k); this.c.push(...t.map((x) => Math.min(255, x * j * 127)), ao[m] * 255); this.l.push(layer, 0, 0, 0); });
+    q.forEach((v, m) => { this.p.push(...v); this.n.push(N[0] * 127, N[1] * 127, N[2] * 127, 0); this.u.push((uv ? uv[m * 2] : 0) * k, (uv ? uv[m * 2 + 1] : 0) * k); this.c.push(...t.map((x) => Math.min(255, x * j * 127)), ao[m] * 255); this.l.push(layer, 0, edge === 'all' ? (m === 1 || m === 2 ? 255 : 0) : 128, edge === 'none' ? 128 : m > 1 ? 255 : 0); });
+    // how far apart the sides are, in millimetres, so that a worn edge is as wide on a crate as on a tower
+    const span = (v: V, w: V, x: V, y: V) => Math.min(65000, Math.max(Math.hypot(v[0] - w[0], v[1] - w[1], v[2] - w[2]), Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2])) * 1000), S = span(a, b, c, d), R = span(b, c, d, a); for (let m = 0; m < 4; m++) this.e.push(S, R);
     const e = [0, 1, 2].map((m) => q[1][m] - q[0][m]), g = [0, 1, 2].map((m) => q[2][m] - q[0][m]), cr = [e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]], front = cr[0] * N[0] + cr[1] * N[1] + cr[2] * N[2] >= 0;
     if (front) this.i.push(o, o + 1, o + 2, o, o + 2, o + 3); else this.i.push(o, o + 2, o + 1, o, o + 3, o + 2);
   }
@@ -60,9 +63,9 @@ export class Builder {
     const s = this.r() * 5, sl = (r0 - r1) / h, nl = Math.hypot(1, sl), circ = Math.max(1, Math.round((Math.PI * 2 * Math.max(r0, r1)) / SCALE[layer])) * SCALE[layer], lo = o.ao ?? 1;
     for (let k = 0; k < seg; k++) {
       const a = (k / seg) * Math.PI * 2, b = ((k + 1) / seg) * Math.PI * 2, m = (a + b) / 2, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b), o0 = this.n.length;
-      this.quad([x + ca * r0, y, z + sa * r0], [x + cb * r0, y, z + sb * r0], [x + cb * r1, y + h, z + sb * r1], [x + ca * r1, y + h, z + sa * r1], [Math.cos(m) / nl, sl / nl, Math.sin(m) / nl], layer, o.t ?? 1, [s + (k / seg) * circ, 0, s + ((k + 1) / seg) * circ, 0, s + ((k + 1) / seg) * circ, -h * nl, s + (k / seg) * circ, -h * nl], [lo, lo, 1, 1]);
+      this.quad([x + ca * r0, y, z + sa * r0], [x + cb * r0, y, z + sb * r0], [x + cb * r1, y + h, z + sb * r1], [x + ca * r1, y + h, z + sa * r1], [Math.cos(m) / nl, sl / nl, Math.sin(m) / nl], layer, o.t ?? 1, [s + (k / seg) * circ, 0, s + ((k + 1) / seg) * circ, 0, s + ((k + 1) / seg) * circ, -h * nl, s + (k / seg) * circ, -h * nl], [lo, lo, 1, 1], seg > 5 ? 'ends' : 'all');
       if (seg > 5) { const f = this.f; [a, b, b, a].forEach((g, q) => { const nx = Math.cos(g) / nl, nz = Math.sin(g) / nl; this.n[o0 + q * 4] = (nx * f.c + nz * f.s) * 127; this.n[o0 + q * 4 + 2] = (-nx * f.s + nz * f.c) * 127; }); }
-      if (o.cap !== false && r1 > 0.02) this.quad([x, y + h, z], [x + ca * r1, y + h, z + sa * r1], [x + cb * r1, y + h, z + sb * r1], [x, y + h, z], [0, 1, 0], layer, o.t ?? 1, [0, 0, ca * r1, sa * r1, cb * r1, sb * r1, 0, 0]);
+      if (o.cap !== false && r1 > 0.02) this.quad([x, y + h, z], [x + ca * r1, y + h, z + sa * r1], [x + cb * r1, y + h, z + sb * r1], [x, y + h, z], [0, 1, 0], layer, o.t ?? 1, [0, 0, ca * r1, sa * r1, cb * r1, sb * r1, 0, 0], undefined, 'none');
     }
   }
   /** Square timber between two points. */
@@ -108,7 +111,7 @@ export class Builder {
   mesh(view: View, owner: { value: T.Vector3 }, uniq?: Record<string, T.IUniform>): T.Mesh {
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(this.p, 3)); g.setAttribute('aNor', new T.BufferAttribute(new Int8Array(this.n), 4, true)); g.setAttribute('uv', new T.Float32BufferAttribute(this.u, 2));
-    g.setAttribute('aCol', new T.BufferAttribute(new Uint8Array(this.c), 4, true)); g.setAttribute('aLay', new T.BufferAttribute(new Uint8Array(this.l), 4)); g.setIndex(this.i); g.computeBoundingSphere();
+    g.setAttribute('aCol', new T.BufferAttribute(new Uint8Array(this.c), 4, true)); g.setAttribute('aLay', new T.BufferAttribute(new Uint8Array(this.l), 4)); g.setAttribute('aSpan', new T.BufferAttribute(new Uint16Array(this.e), 2)); g.setIndex(this.i); g.computeBoundingSphere();
     const uni = { uAlb: U.uAlb, uNrm: U.uNrm, uOwner: owner, uDay: DAY, ...uniq }, defines: Record<string, number> = uniq?.uGrow ? { GROW: 1 } : {};
     const m = new T.Mesh(g, material({ vert: VERT, frag: FRAG, uniforms: uni, defines, side: T.DoubleSide }));
     m.renderOrder = 6; view.cast(m, depthMaterial({ vert: VERT, uniforms: uni, side: T.DoubleSide, defines, frag: '#ifdef GROW\nin vec3 vP;uniform vec2 uGrow;\n#endif\nvoid main(){\n#ifdef GROW\nif(vP.y>uGrow.x+uGrow.y)discard;\n#endif\n}' })); view.scene.add(m);
@@ -118,9 +121,9 @@ export class Builder {
 /** 1 in daylight, 0 at night: drives lit windows. */
 export const DAY = { value: 1 };
 
-const VERT = /* glsl */ `in vec4 aNor;in vec4 aCol;in vec4 aLay;out vec3 vP;out vec3 vN;out vec2 vUv;out vec4 vC;flat out float vL;
-void main(){vec3 p=position;float s=aLay.y/255.;if(s>0.)p+=vec3(uWind.x,0.,uWind.y)*s*(.22*sin(uTime*1.7+p.x*.6+p.y*1.3)+.1*sin(uTime*3.9+p.z*2.)+.14);vP=p;vN=aNor.xyz;vUv=uv;vC=aCol;vL=aLay.x;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`;
-const FRAG = /* glsl */ `in vec3 vP;in vec3 vN;in vec2 vUv;in vec4 vC;flat in float vL;uniform sampler2DArray uAlb,uNrm;uniform vec3 uOwner;uniform float uDay;
+const VERT = /* glsl */ `in vec4 aNor;in vec4 aCol;in vec4 aLay;in vec2 aSpan;out vec3 vP;out vec3 vN;out vec2 vUv;out vec4 vC;flat out float vL;out vec2 vQ;flat out vec2 vS;
+void main(){vec3 p=position;float s=aLay.y/255.;if(s>0.)p+=vec3(uWind.x,0.,uWind.y)*s*(.22*sin(uTime*1.7+p.x*.6+p.y*1.3)+.1*sin(uTime*3.9+p.z*2.)+.14);vP=p;vN=aNor.xyz;vUv=uv;vC=aCol;vL=aLay.x;vQ=aLay.zw/255.;vS=aSpan*.001;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`;
+const FRAG = /* glsl */ `in vec3 vP;in vec3 vN;in vec2 vUv;in vec4 vC;flat in float vL;in vec2 vQ;flat in vec2 vS;uniform sampler2DArray uAlb,uNrm;uniform vec3 uOwner;uniform float uDay;
 #ifdef GROW
 uniform vec2 uGrow;
 #endif
@@ -130,19 +133,39 @@ void main(){
   #endif
   int L=int(vL+.5);vec3 n=normalize(vN);if(!gl_FrontFacing)n=-n;
   float lay=L==13?2.:L==14?12.:L==15?9.:vL;
-  vec4 t=texture(uAlb,vec3(vUv,lay)),m=texture(uNrm,vec3(vUv,lay));
-  vec3 c=t.rgb*t.rgb*vC.rgb*vC.rgb*4.;
-  vec3 dx=dFdx(vP),dy=dFdy(vP);vec2 ux=dFdx(vUv),uy=dFdy(vUv);vec3 tg=normalize(dx*uy.y-dy*ux.y+1e-7),bt=normalize(cross(n,tg));m.xy=m.xy*2.-1.;
-  vec3 p=normalize(n+(tg*m.x+bt*m.y)*(L==4||L==5?1.35:1.));
+  vec3 gu,gv;tangents(n,vP,vUv,gu,gv);vec2 uv=vUv;float far=distance(vP,cameraPosition);
+  #if RELIEF>0
+  vec2 ux=dFdx(vUv),uy=dFdy(vUv);
+  if((L==4||L==5)&&far<15.){ // walk the ray into the wall until it meets a stone
+    vec3 v=(vP-cameraPosition)/far;float nv=max(-dot(n,v),.14),st=1./float(RELIEF),y=1.,h=0.,b=0.;
+    vec3 into=(v+n*nv)*(L==4?.05:.035)*smoothstep(15.,9.,far)/nv;vec2 q=vec2(dot(gu,into),dot(gv,into))*st;
+    for(int i=0;i<RELIEF;i++){h=textureGrad(uAlb,vec3(uv,lay),ux,uy).a;if(h>=y)break;b=h;uv+=q;y-=st;}
+    float over=max(h-y,0.);uv-=q*(over/max(over+y+st-b,1e-4));
+  }
+  vec4 t=textureGrad(uAlb,vec3(uv,lay),ux,uy),m=textureGrad(uNrm,vec3(uv,lay),ux,uy);
+  #else
+  vec4 t=texture(uAlb,vec3(uv,lay)),m=texture(uNrm,vec3(uv,lay));
+  #endif
+  vec3 c=t.rgb*t.rgb*vC.rgb*vC.rgb*4.;m.xy=m.xy*2.-1.;
   float gh=vP.y-groundH(vP.xz),nz=texture(uNoise,vP.xz*.11+vP.y*.07).r,ns=texture(uNoise,vec2((vP.x+vP.z)*.23,vP.y*.018)).g;
-  float ao=vC.a*mix(.45,1.,smoothstep(-.15,1.1,gh))*m.w,rough=m.z,metal=0.,tr=0.;
+  // hand-cut pieces: corners are rounded off and rub down to bare material
+  float bw=L==7?.016:L==4?.05:L==13?.008:0.,worn=0.;vec3 bev=vec3(0.);
+  vec3 gs,gt;tangents(n,vP,vQ*vS,gs,gt);
+  if(bw>0.&&far<60.){
+    vec2 a=vQ*vS,b=(1.-vQ)*vS,k=1.-smoothstep(vec2(0.),vec2(bw),min(a,b)+(t.a-.5)*bw*.9),s=mix(vec2(1.),vec2(-1.),step(a,b));
+    k*=L==4?smoothstep(26.,10.,far)*.7:smoothstep(60.,30.,far); // walls are built in lengths: from afar they read as one
+    bev=(gs*s.x*k.x+gt*s.y*k.y)*.85;worn=max(k.x,k.y)*smoothstep(.25,.75,t.a*.6+ns*.7);
+  }
+  vec3 p=normalize(n+bev+(normalize(gu+1e-7)*m.x+normalize(gv+1e-7)*m.y)*(L==4||L==5?1.35:1.));
+  float ao=vC.a*mix(.45,1.,smoothstep(-.15,1.1,gh))*m.w,rough=m.z+(nz-.5)*.2-worn*.12,metal=0.,tr=0.;
+  if(L==7)c=mix(c,c*1.55+vec3(.035,.026,.015),worn*.7);
   if(L==4||L==5||L==9||L==2){ // rain streaks, moss at the foot and on ledges
     c*=mix(.62,1.12,smoothstep(.3,.68,ns*.6+nz*.4));
     float moss=smoothstep(.62,.8,nz+.32*smoothstep(1.6,.0,gh)+.3*max(n.y,0.)-.12);c=mix(c,vec3(.055,.075,.022)*(.5+t.a),moss*.75);
   }
-  if(L==4)c*=vec3(1.18,1.13,1.02);
+  if(L==4)c=mix(c,c*1.4+.012,worn*.6)*vec3(1.18,1.13,1.02);
   if(L==8){float mo=smoothstep(.55,.75,nz);c=mix(c*1.25,vec3(.05,.065,.02)*(.4+t.a),mo*.6);}
-  if(L==13){c=vec3(.16,.16,.17)*(.6+.8*t.a);metal=.9;rough=.5;}
+  if(L==13){c=mix(vec3(.16,.16,.17)*(.6+.8*t.a),vec3(.46,.44,.42),worn*.8);c=mix(c,vec3(.12,.05,.022),smoothstep(.56,.78,nz)*.55);metal=mix(.9,.35,smoothstep(.56,.78,nz)*.55);rough=.5+(nz-.5)*.3-worn*.16;}
   if(L==12||L==14){tr=.55;if(L==14){c=uOwner*(.45+.7*t.a);float e=vUv.y*1.4;}}
   if(L==15){float on=(1.-uDay)*step(.32,fract(dot(floor(vC.rgb*255.+.5),vec3(.37,.71,.13))));vec3 g=mix(vec3(.02,.026,.034),vec3(1.9,.86,.24),on);outColor=vec4(applyFog(on>0.?g:light(vec3(.02,.025,.03),p,vP,.12,0.,1.,0.,shadowAt(vP,n)),vP),1.);return;}
   vec3 o=light(c,p,vP,clamp(rough,.2,1.),metal,ao,tr,shadowAt(vP,n));

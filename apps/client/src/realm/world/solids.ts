@@ -1,14 +1,16 @@
 import type { Ground } from './ground.js';
+import { len, len3 } from './metric.js';
 
 /** Upright box (or drum when `round`) that bodies, arrows and the camera collide with. */
-export interface Solid { x: number; z: number; hw: number; hd: number; c: number; s: number; y0: number; y1: number; round: boolean; group: number; thin: boolean }
+export interface Solid { x: number; z: number; hw: number; hd: number; c: number; s: number; y0: number; y1: number; round: boolean; group: number; thin: boolean; /** Last ray that looked at it. */ seen?: number }
 const G = 8, key = (i: number, j: number) => (i + 512) * 2048 + j + 512;
 
 export class Solids {
-  private readonly cells = new Map<number, Solid[]>();
+  private readonly cells = new Map<number, Solid[]>(); private mark = 0; private readonly probe = { x: 0, z: 0 };
   constructor(readonly ground: Ground) {}
 
   add(s: Solid) {
+    s.seen = 0;
     const ex = s.round ? s.hw : Math.abs(s.hw * s.c) + Math.abs(s.hd * s.s), ez = s.round ? s.hw : Math.abs(s.hw * s.s) + Math.abs(s.hd * s.c);
     for (let i = Math.floor((s.x - ex) / G); i <= Math.floor((s.x + ex) / G); i++) for (let j = Math.floor((s.z - ez) / G); j <= Math.floor((s.z + ez) / G); j++) {
       const k = key(i, j), a = this.cells.get(k); if (a) a.push(s); else this.cells.set(k, [s]);
@@ -46,9 +48,9 @@ export class Solids {
         for (const s of a) {
           if (s.y1 <= feet + step || s.y0 >= feet + tall) continue;
           const dx = p.x - s.x, dz = p.z - s.z;
-          if (s.round) { const d = Math.hypot(dx, dz), m = s.hw + r; if (d < m) { const k = d > 1e-4 ? m / d : 1; p.x = s.x + (d > 1e-4 ? dx * k : m); p.z = s.z + dz * k; hit = moved = true; } continue; }
+          if (s.round) { const d = len(dx, dz), m = s.hw + r; if (d < m) { const k = d > 1e-4 ? m / d : 1; p.x = s.x + (d > 1e-4 ? dx * k : m); p.z = s.z + dz * k; hit = moved = true; } continue; }
           const lx = dx * s.c - dz * s.s, lz = dx * s.s + dz * s.c, qx = Math.max(-s.hw, Math.min(s.hw, lx)), qz = Math.max(-s.hd, Math.min(s.hd, lz));
-          let ex = lx - qx, ez = lz - qz; const d = Math.hypot(ex, ez);
+          let ex = lx - qx, ez = lz - qz; const d = len(ex, ez);
           if (d >= r) continue;
           if (d > 1e-5) { const k = (r - d) / d; ex *= k; ez *= k; }
           else { const ox = s.hw - Math.abs(lx), oz = s.hd - Math.abs(lz); if (ox < oz) { ex = (ox + r) * (lx < 0 ? -1 : 1); ez = 0; } else { ez = (oz + r) * (lz < 0 ? -1 : 1); ex = 0; } }
@@ -64,7 +66,7 @@ export class Solids {
     let best: { nx: number; nz: number; d: number; top: number } | null = null;
     for (let i = Math.floor((x - reach) / G); i <= Math.floor((x + reach) / G); i++) for (let j = Math.floor((z - reach) / G); j <= Math.floor((z + reach) / G); j++) for (const s of this.cells.get(key(i, j)) ?? []) {
       if (s.y1 < feet + tall || s.y0 > feet + 0.6 || (s.round && s.hw < 0.8)) continue; const dx = x - s.x, dz = z - s.z;
-      if (s.round) { const d = Math.hypot(dx, dz) - s.hw; if (d < reach && d > -0.2 && (!best || d < best.d)) best = { nx: dx / (d + s.hw), nz: dz / (d + s.hw), d, top: s.y1 }; continue; }
+      if (s.round) { const d = len(dx, dz) - s.hw; if (d < reach && d > -0.2 && (!best || d < best.d)) best = { nx: dx / (d + s.hw), nz: dz / (d + s.hw), d, top: s.y1 }; continue; }
       const lx = dx * s.c - dz * s.s, lz = dx * s.s + dz * s.c, ox = Math.abs(lx) - s.hw, oz = Math.abs(lz) - s.hd; let ex = 0, ez = 0, d: number;
       if (ox > oz) { if (oz > 0 || s.hd < 0.9) continue; d = ox; ex = Math.sign(lx); } else { if (ox > 0 || s.hw < 0.9) continue; d = oz; ez = Math.sign(lz); } if (d > reach || d < -0.2 || (best && d >= best.d)) continue;
       best = { nx: ex * s.c + ez * s.s, nz: -ex * s.s + ez * s.c, d, top: s.y1 };
@@ -76,35 +78,31 @@ export class Solids {
     let b: [number, number, number] | null = null, e = 0.14;
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const s of this.at(x + i * 0.2, z + j * 0.2) ?? []) {
       const dx = x - s.x, dz = z - s.z, up = Math.abs(y - s.y1), dn = Math.abs(y - s.y0), lx = s.round ? 0 : dx * s.c - dz * s.s, lz = s.round ? 0 : dx * s.s + dz * s.c; if (y > s.y1 + 0.14 || y < s.y0 - 0.14) continue;
-      const side = s.round ? Math.abs(Math.hypot(dx, dz) - s.hw * 0.95) : Math.min(Math.abs(Math.abs(lx) - s.hw), Math.abs(Math.abs(lz) - s.hd)), inside = s.round ? Math.hypot(dx, dz) < s.hw + 0.14 : Math.abs(lx) < s.hw + 0.14 && Math.abs(lz) < s.hd + 0.14; if (!inside) continue;
-      if (up < e && up <= side) { e = up; b = [0, 1, 0]; } else if (dn < e && dn <= side) { e = dn; b = [0, -1, 0]; } else if (side < e) { e = side; if (s.round) { const l = Math.hypot(dx, dz) || 1; b = [dx / l, 0, dz / l]; } else if (Math.abs(Math.abs(lx) - s.hw) < Math.abs(Math.abs(lz) - s.hd)) { const q = Math.sign(lx); b = [q * s.c, 0, -q * s.s]; } else { const q = Math.sign(lz); b = [q * s.s, 0, q * s.c]; } }
+      const side = s.round ? Math.abs(len(dx, dz) - s.hw * 0.95) : Math.min(Math.abs(Math.abs(lx) - s.hw), Math.abs(Math.abs(lz) - s.hd)), inside = s.round ? len(dx, dz) < s.hw + 0.14 : Math.abs(lx) < s.hw + 0.14 && Math.abs(lz) < s.hd + 0.14; if (!inside) continue;
+      if (up < e && up <= side) { e = up; b = [0, 1, 0]; } else if (dn < e && dn <= side) { e = dn; b = [0, -1, 0]; } else if (side < e) { e = side; if (s.round) { const l = len(dx, dz) || 1; b = [dx / l, 0, dz / l]; } else if (Math.abs(Math.abs(lx) - s.hw) < Math.abs(Math.abs(lz) - s.hd)) { const q = Math.sign(lx); b = [q * s.c, 0, -q * s.s]; } else { const q = Math.sign(lz); b = [q * s.s, 0, q * s.c]; } }
     }
-    if (b) return b; const g = this.ground.gradient(x, z), l = Math.hypot(g[0], 1, g[1]); return [-g[0] / l, 1 / l, -g[1] / l];
+    if (b) return b; const g = this.ground.gradient(x, z), l = len3(g[0], 1, g[1]); return [-g[0] / l, 1 / l, -g[1] / l];
   }
-  blocked(x: number, z: number, r: number, feet: number, tall: number) { const p = { x, z }; return this.push(p, r, feet, tall); }
+  blocked(x: number, z: number, r: number, feet: number, tall: number) { const p = this.probe; p.x = x; p.z = z; return this.push(p, r, feet, tall); }
 
-  /** Distance travelled before ground or masonry is met, or `max`. */
+  /** Distance at which a ray enters a solid: 0 from inside, `max` when it passes by. */
+  private enter(s: Solid, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number): number {
+    const rx = ox - s.x, rz = oz - s.z; let px = rx, pz = rz, vx = dx, vz = dz, hw = s.hw * 0.9, hd = hw;
+    if (!s.round) { px = rx * s.c - rz * s.s; pz = rx * s.s + rz * s.c; vx = dx * s.c - dz * s.s; vz = dx * s.s + dz * s.c; hw = s.hw; hd = s.hd; }
+    let t0 = 0, t1 = max;
+    if (Math.abs(vx) < 1e-6) { if (px <= -hw || px >= hw) return max; } else { const i = 1 / vx, m = -px * i, h = Math.abs(hw * i); if (m - h > t0) t0 = m - h; if (m + h < t1) t1 = m + h; if (t0 > t1) return max; }
+    if (Math.abs(vz) < 1e-6) { if (pz <= -hd || pz >= hd) return max; } else { const i = 1 / vz, m = -pz * i, h = Math.abs(hd * i); if (m - h > t0) t0 = m - h; if (m + h < t1) t1 = m + h; if (t0 > t1) return max; }
+    if (Math.abs(dy) < 1e-6) { if (oy <= s.y0 || oy >= s.y1) return max; } else { const i = 1 / dy, m = ((s.y0 + s.y1) * 0.5 - oy) * i, h = Math.abs((s.y1 - s.y0) * 0.5 * i); if (m - h > t0) t0 = m - h; if (m + h < t1) t1 = m + h; if (t0 > t1) return max; }
+    return t0;
+  }
+  /** Distance travelled before ground or masonry is met, or `max`. Walks the grid cell by cell and allocates nothing. */
   ray(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, land = true): number {
-    let best = max;
-    const seen = new Set<Solid>();
-    for (let t = 0; t <= max + 4; t += 4) {
-      const x = ox + dx * t, z = oz + dz * t;
-      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
-        const a = this.at(x + i * 5, z + j * 5); if (!a) continue;
-        for (const s of a) {
-          if (seen.has(s)) continue; seen.add(s);
-          const rx = ox - s.x, rz = oz - s.z, c = s.round ? 1 : s.c, n = s.round ? 0 : s.s, hw = s.round ? s.hw * 0.9 : s.hw, hd = s.round ? s.hw * 0.9 : s.hd;
-          const p = [rx * c - rz * n, oy, rx * n + rz * c], d = [dx * c - dz * n, dy, dx * n + dz * c], lo = [-hw, s.y0, -hd], hi = [hw, s.y1, hd];
-          let a0 = 0, a1 = best, ok = true;
-          for (let k = 0; k < 3 && ok; k++) {
-            if (Math.abs(d[k]) < 1e-6) { ok = p[k] > lo[k] && p[k] < hi[k]; continue; }
-            let u = (lo[k] - p[k]) / d[k], v = (hi[k] - p[k]) / d[k]; if (u > v) [u, v] = [v, u];
-            a0 = Math.max(a0, u); a1 = Math.min(a1, v); ok = a0 <= a1;
-          }
-          if (ok && a0 < best) best = a0;
-        }
-      }
-      if (t > best) break;
+    let best = max, i = Math.floor(ox / G), j = Math.floor(oz / G); const mark = ++this.mark, si = dx > 0 ? 1 : -1, sj = dz > 0 ? 1 : -1, wx = Math.abs(dx) < 1e-9 ? Infinity : G / Math.abs(dx), wz = Math.abs(dz) < 1e-9 ? Infinity : G / Math.abs(dz);
+    let tx = wx === Infinity ? wx : ((dx > 0 ? i + 1 : i) * G - ox) / dx, tz = wz === Infinity ? wz : ((dz > 0 ? j + 1 : j) * G - oz) / dz;
+    for (let t = 0; t <= best;) {
+      const a = this.cells.get(key(i, j));
+      if (a) for (let n = 0; n < a.length; n++) { const s = a[n]; if (s.seen === mark) continue; s.seen = mark; best = this.enter(s, ox, oy, oz, dx, dy, dz, best); }
+      if (tx < tz) { t = tx; tx += wx; i += si; } else { t = tz; tz += wz; j += sj; }
     }
     if (land) for (let t = 0.5, p = 0; t < best; p = t, t += t < 12 ? 0.5 : 2) if (oy + dy * t < this.ground.y(ox + dx * t, oz + dz * t)) { let a = p, b = t; for (let k = 0; k < 5; k++) { const m = (a + b) / 2; if (oy + dy * m < this.ground.y(ox + dx * m, oz + dz * m)) b = m; else a = m; } best = Math.min(best, a); break; }
     return best;

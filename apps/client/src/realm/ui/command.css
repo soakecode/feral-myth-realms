@@ -1,0 +1,25 @@
+/* the view from above: choosing people and giving orders */
+.c-bar{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);pointer-events:auto;background:var(--pane);border-radius:12px;padding:10px 14px 12px;box-shadow:inset 0 0 0 1px var(--line),0 10px 34px rgba(0,0,0,.45);max-width:96vw}
+.c-who{font-weight:600;font-size:16px;text-align:center;margin-bottom:9px;color:var(--dim);min-height:22px}.c-who b{color:var(--ink)}
+.c-row{display:flex;gap:18px;justify-content:center}.c-group small{display:block;color:var(--dim);font-size:13px;margin:0 0 5px 2px}.c-set{display:flex;gap:6px}
+.c-set button{position:relative;pointer-events:auto;font:700 14.5px/1.1 'Alegreya Sans','Segoe UI',sans-serif;color:var(--ink);background:#2c241c;border:0;border-radius:8px;min-width:84px;height:62px;padding:7px 8px 6px;display:grid;justify-items:center;align-content:space-between;cursor:pointer;box-shadow:inset 0 0 0 1px var(--line);transition:background .14s,transform .1s}
+.c-set button:hover{background:#43352a}.c-set button:active{transform:scale(.97)}.c-set button:focus-visible{outline:2px solid var(--gold);outline-offset:2px}.c-set button[disabled]{opacity:.4;cursor:default}
+.c-set svg,.c-tag svg{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.c-set svg{width:26px;height:26px}
+.c-set em{position:absolute;right:7px;top:5px;font:800 13.5px/1 'Alegreya Sans','Segoe UI',sans-serif;color:var(--gold);font-variant-numeric:tabular-nums}.c-set kbd{position:absolute;right:5px;top:5px;min-width:18px;height:18px;padding:0 4px;font-size:11.5px}
+.c-set [data-r=wood] svg{color:#d9a066}.c-set [data-r=iron] svg{color:#bfcbd8}.c-set [data-r=gold] svg{color:#f2c14e}
+.c-tag{position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:rgba(16,13,11,.78);color:#cfe0ff;box-shadow:0 0 0 1.5px rgba(127,176,255,.75);will-change:transform}.c-tag svg{width:16px;height:16px}
+.c-tag.wood{color:#e2ad73}.c-tag.iron{color:#d2dce7}.c-tag.gold{color:#f6cb5e}.c-tag.on{background:#2f5ea8;box-shadow:0 0 0 2px #d6e6ff}
+.c-tag.at{width:20px;height:20px;border-radius:5px;box-shadow:0 0 0 1px currentColor;opacity:.85}.c-tag.at svg{width:14px;height:14px}.c-tag.pile{width:auto;height:auto;border-radius:6px;padding:3px 9px;font:700 14px/1.2 'Alegreya Sans','Segoe UI',sans-serif;color:var(--gold);box-shadow:inset 0 0 0 1px var(--line)}
+.c-tip{position:absolute;left:0;top:0;background:var(--pane);border-radius:7px;padding:6px 11px;font-size:15px;color:var(--dim);white-space:nowrap;box-shadow:inset 0 0 0 1px var(--line)}.c-tip b{color:var(--ink)}
+.c-bar.off,.c-tag.off,.c-tip.off{display:none}
+/* what each thing in the purse grows by, and who is after it */
+.h-res{align-items:flex-start}.h-res span{flex-wrap:wrap;justify-content:flex-end;max-width:78px}.h-res small{flex-basis:100%;text-align:right;font-size:12.5px;font-weight:600;color:var(--dim);line-height:1}.h-res span.up{animation:cup .5s ease-out}@keyframes cup{0%{transform:scale(1.28);color:var(--gold)}100%{transform:none}}
+.h-res i.p{background:#c79a63;border-radius:50% 50% 2px 2px}
+.h-num.gain{font-size:19px;color:#f3e2c2}.h-num.gain.wood{color:#e8b67d}.h-num.gain.iron{color:#d5dfea}.h-num.gain.gold{color:#ffd467}
+/* gathering, in the panel of a place */
+.crew{display:grid;grid-template-columns:auto 1fr auto;gap:8px 14px;align-items:center;margin-top:6px}.crew>svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.crew .wood{color:#d9a066}.crew .iron{color:#bfcbd8}.crew .gold{color:#f2c14e}.crew b{display:block}.crew p{margin:1px 0 0}
+.crew .n{display:flex;align-items:center;gap:8px;font-weight:800;font-size:19px;font-variant-numeric:tabular-nums}.crew .n u{text-decoration:none;min-width:20px;text-align:center}.pane .crew .n button{display:grid;place-items:center;padding:0 0 2px;width:38px;height:38px;font-size:21px;line-height:1}
+@media(prefers-reduced-motion:reduce){.h-res span.up{animation:none}}
+#hud.commanding .h-cmd{top:14px;bottom:auto;left:16px;transform:none;padding:7px 14px;font-size:14px;flex-wrap:nowrap;gap:14px;max-width:calc(100vw - 230px);white-space:nowrap;overflow:hidden}#hud.commanding .h-cmd kbd{height:21px;min-width:21px;font-size:12px;padding:0 6px}#hud.commanding .h-toast{bottom:176px}
+#hud.tc.commanding .touch>button:not([aria-label="Vista de mando"]),#hud.tc.commanding .touch nav{display:none}#hud.tc.commanding .h-cmd{display:none}#hud.tc .c-bar{bottom:8px;left:auto;right:8px;transform:none;padding:7px 8px 8px;max-width:calc(100vw - 168px)}#hud.tc .c-who{font-size:14px;margin-bottom:5px;min-height:18px}#hud.tc .c-row{gap:8px}#hud.tc .c-group small{display:none}#hud.tc .c-set{gap:4px}#hud.tc .c-set button{min-width:50px;width:auto;height:50px;padding:5px 5px 4px;font-size:11px;letter-spacing:-.01em}#hud.tc .c-set svg{width:21px;height:21px}#hud.tc .c-set em{right:4px;top:4px;font-size:12px}
+@media(max-width:1000px){.c-set button{min-width:64px}.c-row{gap:11px}}

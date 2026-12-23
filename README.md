@@ -14,7 +14,9 @@ Un naufragio te deja en una isla donde los muertos hacen guardia. Hay que encont
 - **El Umbral:** una arena de oleadas entre ruinas flotantes, con dones que se acumulan y marca personal.
 - **Construcción:** empalizadas, portones, ballestas y tarimas colocadas a mano, y seis edificios.
 - **Conquista:** nueve lugares, tres tipos de tropa, asaltos por los caminos y vista de mando desde el aire.
-- **Tres héroes:** Guardián, Berserker y Arcanista, en tercera o primera persona, con botín y talentos.
+- **Recogida:** campesinos y soldados traen madera, hierro y oro de los árboles y las rocas de la isla.
+- **Voces en español:** los personajes hablan y la tropa grita, también sin conexión.
+- **Tres héroes:** Guardián, Berserker y Arcanista, con botín y talentos. Se juega en tercera, primera o segunda persona.
 - **Carga ligera:** alrededor de 1 MB en la primera visita. Después funciona sin conexión.
 
 ![Playa del Desembarco](docs/img/playa.jpg)

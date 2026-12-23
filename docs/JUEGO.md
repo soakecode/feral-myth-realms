@@ -37,22 +37,40 @@ Al terminar, la isla sigue abierta.
 | `F` | Beber una poción |
 | `Z` | Construir defensas |
 | `H` | Llamar al caballo, montar y desmontar |
-| `G` / `T` | Tropas: cargar donde se mira / volver con el héroe |
-| `Tab` | Vista de mando |
+| `N` | Mandar a los tuyos a por el árbol o la roca que miras |
+| `G` / `T` | Soldados: cargar donde se mira / Todos: volver con el héroe |
+| `Tab` | Vista de mando: elegir a los tuyos y darles órdenes |
 | `B` | Gobernar un lugar propio |
 | `I` / `K` / `J` | Equipo y talentos / focos / diario |
 | `M` | Mapa y viajes |
-| `V` | Primera o tercera persona |
+| `V` | Tercera, primera o segunda persona |
 | `F3` | Imágenes por segundo |
 | `Esc` o `P` | Pausa y ajustes |
+
+**Vistas:** en tercera persona la cámara va sobre el hombro; en primera, en los ojos del héroe; en segunda, el héroe se ve desde quien tiene delante, sea un rival o un aliado. Al apuntar con un foco de mira, la vista pasa a primera persona y vuelve al soltar.
+
+**Ajustes de sonido:** volumen general, de efectos, de música y de voces. Las voces pueden ser *Naturales*, las que trae el dispositivo en español, o *Sintéticas*, las de la isla; también se puede jugar solo con texto.
+
+**Ajustes de imagen:** calidad Automática, Ligera, Media, Alta o Cinemática, sacudida de cámara, desenfoque de lente y cámara de cine en los momentos clave. Cualquier acción interrumpe una escena.
 
 **Al construir:** `1` a `8` elige la pieza, la rueda la gira, el clic izquierdo la coloca y el derecho la desmonta.
 
 **En las conversaciones:** `Espacio` avanza y `1`–`3` elige una respuesta.
 
-**Vista de mando:** arrastrar selecciona tropas, el clic derecho ordena avanzar o atacar, `Ctrl` + `1`–`3` guarda un grupo y `1`–`3` lo recupera. `Mayús` acelera la cámara.
+**Vista de mando** (`Tab`):
 
-**Pantalla táctil:** palanca a la izquierda (empujada al borde, corre) y mirar arrastrando a la derecha, también desde el botón de disparo. La mira se queda fija al tocarla. La Garra, la recarga, el caballo, las tropas y la construcción muestran su botón cuando se pueden usar. En construcción se tocan las piezas de la barra. La pausa explica cada icono. Se juega en horizontal.
+| Acción | Cómo |
+|---|---|
+| Elegir | Clic en alguien, o arrastrar un recuadro. `Mayús` añade y el doble clic elige a todos los de su clase |
+| Ordenar | Clic derecho: en el suelo, ir; en un enemigo, atacar; en un árbol o una roca, recoger |
+| Mandar a por | `Z` madera, `X` hierro, `C` oro |
+| Llamar o plantar | `T` conmigo, `G` quedaos |
+| Grupos | `Mayús` + `1`–`3` guarda y `1`–`3` recupera |
+| Cámara | `W A S D`, los bordes de la pantalla o las flechas; la rueda cambia la altura; `Q` y `E` giran |
+
+La barra inferior tiene un botón para cada orden.
+
+**Pantalla táctil:** palanca a la izquierda (empujada al borde, corre) y mirar arrastrando a la derecha, también desde el botón de disparo. La mira se queda fija al tocarla. La Garra, la recarga, el caballo, las tropas y la construcción muestran su botón cuando se pueden usar. En construcción se tocan las piezas de la barra. En la vista de mando, un toque elige y el siguiente ordena. La pausa explica cada icono. Se juega en horizontal.
 
 ## Movilidad
 
@@ -150,6 +168,24 @@ Cuatro ranuras: arma, armadura, amuleto y anillo. La rareza (común, mágico, ra
 | Corona de Ceniza | 7 | Aldric, Rey de Ceniza | 60 / 10 / 10 |
 
 Un lugar cambia de manos cuando cae toda su guarnición. Se puede viajar entre los propios desde el mapa, salvo en combate.
+
+### Recogida
+
+Madera, hierro y oro salen también de la tierra.
+
+| Recurso | De dónde | Carga por viaje |
+|---|---|---|
+| Madera | Cualquier árbol | 5 |
+| Hierro | Rocas grandes con vetas de óxido | 4 |
+| Oro | Rocas grandes con vetas doradas | 3 |
+
+- **Campesinos.** Dos trabajan desde el principio. Para sumar otro, pulsa `E` junto a un vecino de un lugar propio, o el botón `+` de *Recogida* en el panel del lugar (`B`). Caben 4, más 2 por lugar propio y 2 por granja.
+- **El viaje.** Caminan hasta el árbol o la roca, dan nueve golpes, se echan la carga a la espalda y la llevan al depósito más cercano. Lo recogido se suma al llegar, y vuelven a por más sin que haya que repetir la orden.
+- **Depósitos.** Hay uno en cada lugar: leña, cajas y un carro bajo una bandera. Cuanto más cerca esté el recurso, más entra por minuto.
+- **Soldados.** También recogen, un tercio más despacio. Si se acerca un enemigo, pelean y luego siguen con la tarea; los campesinos corren hacia el héroe o hacia el depósito.
+- **El héroe.** Golpear un árbol o una roca con el acero da una unidad en el acto, y tres con el golpe cargado.
+
+Junto a cada recurso, en pantalla, se lee lo que entra por minuto.
 
 ### Edificios
 

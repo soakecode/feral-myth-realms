@@ -3,6 +3,7 @@ import { CastData, CastRenderer } from './gfx/cast.js';
 import { Forest, Scatter } from './gfx/flora.js';
 import { U } from './gfx/glsl.js';
 import { Grass } from './gfx/grass.js';
+import { Motes } from './gfx/motes.js';
 import { Sky } from './gfx/sky.js';
 import { Terrain, uploadWorld, Water } from './gfx/terrain.js';
 import { SurfaceArrays, uploadPatterns } from './gfx/textures.js';
@@ -20,6 +21,7 @@ export class Engine {
   readonly forest: Forest;
   readonly scatter: Scatter;
   readonly cast: CastRenderer;
+  readonly motes: Motes;
   readonly arrays: SurfaceArrays;
   time = 0;
 
@@ -36,9 +38,17 @@ export class Engine {
     this.forest = new Forest(this.view, this.ground);
     this.scatter = new Scatter(this.view, this.ground);
     this.cast = this.view.both(() => new CastRenderer(this.view, cast));
+    this.motes = this.view.both(() => new Motes(this.view));
   }
 
   /** Call after gameplay has moved the camera and pushed its figures. */
+  private shade = -1; private readonly was = new T.Vector3();
+  /** The eye opens under the trees and closes again in the clearing. */
+  private adapt(dt: number) {
+    const V = this.view, p = V.camera.position, e = V.camera.matrixWorld.elements, G = this.ground; let s = 0;
+    if (!V.beyond && p.y - G.y(p.x, p.z) < 11) s = 0.5 * G.forest(p.x, p.z) + 0.3 * G.forest(p.x - e[8] * 9, p.z - e[10] * 9) + 0.2 * G.forest(p.x - e[8] * 22, p.z - e[10] * 22);
+    s = Math.min(1, Math.max(0, (s - 0.2) / 0.5)); this.shade = this.shade < 0 || this.was.distanceToSquared(p) > 900 ? s : this.shade + (s - this.shade) * (1 - Math.exp(-dt * 1.4)); this.was.copy(p); V.iris = 1 + 0.85 * this.shade;
+  }
   frame(dt: number, focus: T.Vector3) {
     this.time += dt;
     const cam = this.view.camera;
@@ -51,6 +61,7 @@ export class Engine {
       this.forest.update(cam);
       this.scatter.update(cam);
     }
+    this.adapt(dt); this.motes.update(dt, this.sky);
     this.view.render(dt);
   }
 }

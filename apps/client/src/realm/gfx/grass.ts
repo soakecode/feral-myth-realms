@@ -2,6 +2,7 @@ import * as T from 'three';
 import { material } from './glsl.js';
 import { MEADOW } from './terrain.js';
 import type { View } from './view.js';
+import { len } from '../world/metric.js';
 
 const TILE = 7;
 /** Real blades, 25–60 cm tall, placed on the GPU around the viewer. Nothing is stored or uploaded per frame. */
@@ -14,9 +15,12 @@ export class Grass {
   /** Actors pressing the grass down: xz + radius. */
   readonly press = Array.from({ length: 4 }, () => new T.Vector3());
   private readonly R = 6;
+  /** Blade sets and how thick they are sown right now. */
+  private readonly beds: T.InstancedBufferGeometry[] = [];
+  private sown = 0;
 
   constructor(private readonly view: View) {
-    const blade = (seg: number, count: number, wide: number) => {
+    const blade = (seg: number, count: number) => {
       const pos: number[] = [], idx: number[] = [];
       for (let i = 0; i < seg; i++) pos.push(-1, i / seg, 0, 1, i / seg, 0);
       pos.push(0, 1, 0);
@@ -30,7 +34,7 @@ export class Grass {
       for (let i = 0; i < count; i++) r.set([rnd(), rnd(), rnd(), rnd()], i * 4);
       g.setAttribute('aRand', new T.InstancedBufferAttribute(r, 4));
       g.instanceCount = count;
-      g.userData = { count, wide };
+      this.beds.push(g);
       return g;
     };
     const mat = (wide: number) => material({
@@ -42,11 +46,13 @@ out vec3 vP;out vec3 vN;out vec3 vC;out float vT;
 void main(){
   vec2 p=modelMatrix[3].xz+aRand.xy*${TILE.toFixed(1)};
   float d=distance(p,cameraPosition.xz);
+  vP=vN=vC=vec3(0.);vT=0.;gl_Position=vec4(0.,0.,-2.,1.);
+  if(d+aRand.z*3.>uReach)return;
   vec4 sp=textureLod(uSplat,worldUV(p),0.);
   float clump=textureLod(uNoise,p*.045,0.).r,h0=groundH(p);vec3 gn=groundN(p);
   float keep=(1.-smoothstep(.12,.4,max(sp.r,sp.a*.9)))*smoothstep(2.4,4.2,h0)*smoothstep(.77,.86,gn.y)*(1.-smoothstep(190.,225.,h0))*mix(1.,.42,sp.g);
   keep*=smoothstep(uReach,uReach*.72,d+aRand.z*3.);
-  float on=step(aRand.w,keep*1.02)*step(.001,keep);
+  if(aRand.w>keep*1.02||keep<.001)return; // no blade grows here
   float ht=mix(.17,.52,smoothstep(.3,.7,clump))*(.6+.8*aRand.z)*mix(1.,.7,sp.g)*sqrt(keep);
   float fl=step(.976,fract(aRand.w*57.3))*step(.5,clump)*(1.-sp.g);ht*=1.+fl*.25;
   float t=position.y,a=aRand.z*43.;
@@ -60,13 +66,12 @@ void main(){
   vec3 q=vec3(p.x,h0-.02,p.y);
   q.xz+=side*position.x*wd+lean*t*t*ht;
   q.y+=ht*t*(1.-.22*dot(lean,lean)*t);
-  q=mix(vec3(p.x,h0-1.,p.y),q,on);
   vP=q;vT=t;
   vN=normalize(mix(gn,vec3(lean.x*-.4,1.,lean.y*-.4)+vec3(side.x,0.,side.y)*position.x*.55,.6));
   vec3 m=meadow(p);vC=mix(m*.42,m*1.75+vec3(.03,.028,.0),t)*(.78+.44*aRand.x);
   vC=mix(vC,vec3(.34,.29,.12),smoothstep(.68,.95,aRand.y*.6+clump*.5)*t*.8);
   if(fl>.5&&t>.5){float k=fract(aRand.w*911.);vC=k<.4?vec3(.8,.78,.7):k<.7?vec3(.75,.5,.06):vec3(.36,.2,.62);}
-  gl_Position=on>.5?projectionMatrix*viewMatrix*vec4(q,1.):vec4(0.,0.,-2.,1.);
+  gl_Position=projectionMatrix*viewMatrix*vec4(q,1.);
 }`,
       frag: /* glsl */ `in vec3 vP;in vec3 vN;in vec3 vC;in float vT;
 void main(){
@@ -78,7 +83,7 @@ void main(){
   outColor=vec4(applyFog(c,vP),1.);
 }`,
     });
-    const k = view.spec.grass, gn = blade(3, Math.round(4200 * k), 0.0085), gf = blade(2, Math.round(1500 * k), 0.017), mn = mat(0.0075), mf = mat(0.0165);
+    const gn = blade(3, 5040), gf = blade(2, 1800), mn = mat(0.0075), mf = mat(0.0165);
     for (let i = 0; i < 9; i++) this.near.push(this.mesh(gn, mn));
     for (let i = 0; i < 110; i++) this.far.push(this.mesh(gf, mf));
   }
@@ -91,11 +96,12 @@ void main(){
     return o;
   }
   update(cam: T.PerspectiveCamera, y: (x: number, z: number) => number) {
+    if (this.sown !== this.view.spec.grass) { this.sown = this.view.spec.grass; this.beds.forEach((g, i) => (g.instanceCount = Math.round((i ? 1500 : 4200) * this.sown))); }
     this.frustum.setFromProjectionMatrix(this.pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     const cx = Math.floor(cam.position.x / TILE), cz = Math.floor(cam.position.z / TILE), low = cam.position.y - y(cam.position.x, cam.position.z) < 45;
     let a = 0, b = 0;
     if (low) for (let j = -this.R; j <= this.R; j++) for (let i = -this.R; i <= this.R; i++) {
-      const x = (cx + i) * TILE, z = (cz + j) * TILE, dx = x + TILE / 2 - cam.position.x, dz = z + TILE / 2 - cam.position.z, d = Math.hypot(dx, dz);
+      const x = (cx + i) * TILE, z = (cz + j) * TILE, dx = x + TILE / 2 - cam.position.x, dz = z + TILE / 2 - cam.position.z, d = len(dx, dz);
       if (d > TILE * (this.R + 0.4)) continue;
       const g = y(x + TILE / 2, z + TILE / 2);
       if (g < 1) continue;

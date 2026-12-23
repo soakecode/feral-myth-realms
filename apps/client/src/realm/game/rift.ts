@@ -1,10 +1,12 @@
 import { U } from '../gfx/glsl.js';
 import type { Tally } from '../ui/panels.js';
 import { UMBRAL, umbral, type Arena } from '../world/umbral.js';
+import type { Eye } from './camera.js';
 import type { Game } from './game.js';
 import { GUNS, type GunId } from './guns.js';
 import { clamp, type Mob, type Unit } from './unit.js';
 import { AWARD, bossOf, compose, deal, GIFTS, multiplier, type GiftId } from './waves.js';
+import { len } from '../world/metric.js';
 
 export interface Plan { title: string; /** 0 never ends. */ waves: number; boss?: string; level: number; /** Closing scene, in place of the way back. */ end?: () => void; done?: (won: boolean) => void }
 type Phase = 'ready' | 'wave' | 'rest' | 'over';
@@ -13,7 +15,7 @@ const time = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).
 
 /** The Umbral: waves of ash among floating ruins, with gifts between them. */
 export class Rift {
-  on = false; plan: Plan | null = null; wave = 0; score = 0; streak = 0; streakT = 0; kills = 0; clock = 0; phaseNow: Phase = 'ready'; readonly bottom = UMBRAL.y - 42; private arena: Arena | null = null; private t = 0; private queue: string[] = []; private gap = 0; private bossMob: Mob | null = null; private bossT = 5; private pounce = false; private have: Partial<Record<GiftId, number>> = {}; private back: { x: number; y: number; z: number; yaw: number; view: 'first' | 'third'; mobs: Mob[]; hook: boolean; wings: boolean; own: Map<GunId, number>; potions: number; hour: number } | null = null; private readonly safe: [number, number, number] = [0, 0, 0]; private safeT = 0; private airs = 0; private maxAdd = 0; private glow = 0; private best: { wave: number; score: number } = { wave: 0, score: 0 };
+  on = false; plan: Plan | null = null; wave = 0; score = 0; streak = 0; streakT = 0; kills = 0; clock = 0; phaseNow: Phase = 'ready'; readonly bottom = UMBRAL.y - 42; private arena: Arena | null = null; private t = 0; private queue: string[] = []; private gap = 0; private bossMob: Mob | null = null; private bossT = 5; private pounce = false; private have: Partial<Record<GiftId, number>> = {}; private back: { x: number; y: number; z: number; yaw: number; view: Eye; mobs: Mob[]; hook: boolean; wings: boolean; own: Map<GunId, number>; potions: number; hour: number } | null = null; private readonly safe: [number, number, number] = [0, 0, 0]; private safeT = 0; private airs = 0; private maxAdd = 0; private glow = 0; private best: { wave: number; score: number } = { wave: 0, score: 0 };
   constructor(private readonly g: Game) { try { this.best = { ...this.best, ...(JSON.parse(localStorage.getItem(BEST) ?? '{}') as object) }; } catch { /* no record yet */ } }
 
   get hooks() { return this.arena?.hooks ?? []; }
@@ -50,7 +52,7 @@ export class Rift {
   private level() { const p = this.plan!; return Math.max(1, Math.round(p.level + (p.waves ? this.wave * 0.4 : (this.wave - 1) * 0.55))); }
   private birth(id: string, x: number, y: number, z: number): Mob { const g = this.g, m = g.spawn(id, 1, x, z, this.level(), y); m.place = 'umbral'; m.rouse(g.hero, 0); m.yaw = m.yawTo(g.hero); m.stun = 0.45; this.gate(x, y, z, m.spec.scale); return m; }
   private gate(x: number, y: number, z: number, s = 1) { const g = this.g; g.fx.boom(x, y + 0.4, z, 1.1 * s, [1, 0.3, 0.08]); g.fx.emit(2, x, y + 0.9 * s, z, { n: 22, v: 2.4, up: 1.5, s: 0.14, gs: -0.1, life: 0.7, c: [1.5, 0.4, 0.08], r: 0.5 * s }); g.fx.flashLight(x, y + 1, z, 9, [8, 2.4, 0.5], 0.35); g.audio.at('portal', x, y + 1, z, 0.55); }
-  private spawnPoint(): [number, number, number] { const g = this.g, h = g.hero, l = this.arena!.spawns.map((s) => ({ s, d: Math.hypot(s[0] - h.x, s[2] - h.z), v: g.sees(s[0], s[1] + 1, s[2], 1) })).filter((o) => o.d > 9 && o.d < 60); l.sort((a, b) => a.d + (a.v ? 0 : 6) + Math.random() * 16 - (b.d + (b.v ? 0 : 6) + Math.random() * 16)); return (l[0] ?? { s: this.arena!.spawns[0] }).s; }
+  private spawnPoint(): [number, number, number] { const g = this.g, h = g.hero, l = this.arena!.spawns.map((s) => ({ s, d: len(s[0] - h.x, s[2] - h.z), v: g.sees(s[0], s[1] + 1, s[2], 1) })).filter((o) => o.d > 9 && o.d < 60); l.sort((a, b) => a.d + (a.v ? 0 : 6) + Math.random() * 16 - (b.d + (b.v ? 0 : 6) + Math.random() * 16)); return (l[0] ?? { s: this.arena!.spawns[0] }).s; }
 
   update(dt: number, real: number) {
     const g = this.g, h = g.hero; this.clock += dt; if ((this.streakT -= dt) < 0 && this.streak) this.streak = 0; this.falls(dt); if (h.dead) return; if (g.hud.gifts.on) return;
@@ -77,7 +79,7 @@ export class Rift {
   /** Those who lose the hero step through the embers to find them again; whoever leaves the ruins is gone. */
   private chase(m: Mob, dt: number) {
     const g = this.g, h = g.hero; m.alert = 20; m.target = h; if (m.y < UMBRAL.y - 14) { if (m.lastFrom === h) { g.hud.feed('Al vacío', 'kill'); this.airs++; } g.killed(m, m.lastFrom); return; }
-    const d = m.distTo(h), dy = Math.abs(m.y - h.y), lost = m.spec.ranged ? d > 46 || !g.clear(m, h) : d > 16 || dy > 2.4; m.far = lost && !m.busy && !m.act ? m.far + dt * (Math.hypot(m.vx, m.vz) < 0.8 ? 2 : 1) : Math.max(0, m.far - dt * 2); if (m.far < (m.spec.ranged ? 7 : 5) || m.spec.boss) return; m.far = 0;
+    const d = m.distTo(h), dy = Math.abs(m.y - h.y), lost = m.spec.ranged ? d > 46 || !g.clear(m, h) : d > 16 || dy > 2.4; m.far = lost && !m.busy && !m.act ? m.far + dt * (len(m.vx, m.vz) < 0.8 ? 2 : 1) : Math.max(0, m.far - dt * 2); if (m.far < (m.spec.ranged ? 7 : 5) || m.spec.boss) return; m.far = 0;
     if (m.spec.ranged) { const s = this.spawnPoint(); this.blink(m, ...s); return; }
     for (let k = 0; k < 14; k++) { const a = Math.random() * 6.28, r = 4.5 + Math.random() * 5, x = h.x + Math.sin(a) * r, z = h.z + Math.cos(a) * r, y = this.deck(x, z); if (y === null || Math.abs(y - h.y) > 4 || g.solids.blocked(x, z, m.spec.r + 0.1, y, 1.8)) continue; this.blink(m, x, y, z); return; }
   }
@@ -99,7 +101,7 @@ export class Rift {
     const g = this.g, h = g.hero; if (m.side !== 1) return; this.kills++; g.kills++; g.audio.at(m.beast ? 'yelp' : 'grunt', m.x, m.y + 1, m.z, 0.6); this.streak++; this.streakT = 4.5; let pts = m.spec.xp * 10, what = m.name; if (mine) { if (h.agile.wall) { pts *= 2; what = `${m.name}, desde el muro`; this.airs++; } else if (h.agile.hook) { pts *= 2; what = `${m.name}, colgando`; this.airs++; } else if (!h.grounded) { pts *= 1.5; what = `${m.name}, al vuelo`; this.airs++; } h.addFury(5); }
     pts = Math.round((pts * this.mult) / 10) * 10; this.score += pts; g.hud.feed(`${what} +${pts}`, 'kill'); if (!g.arcade) h.gain(Math.round(m.spec.xp * 0.5));
     if (m.y > UMBRAL.y - 10) { const n = m.spec.boss ? 12 : m.spec.id === 'warden' ? 2 : Math.random() < 0.3 ? 1 : 0; if (n && !g.arcade) g.drop({ kind: 'shard', n }, m); if (Math.random() < 0.09 && h.potions < h.maxPotions) g.drop({ kind: 'potion', n: 1 }, m); }
-    if (m.spec.boss) { g.slowmo(0.22, 1.8); h.shake = 1; g.audio.play('horn', 0.7); this.queue.length = 0; for (const o of g.mobs) if (o.alive && o !== m && o.side === 1) o.leave = 0.8 + Math.random() * 0.6; }
+    if (m.spec.boss) { g.slowmo(0.22, 1.8); h.shake = 1; h.rig.stage(m, 2.6); g.audio.play('horn', 0.7); this.queue.length = 0; for (const o of g.mobs) if (o.alive && o !== m && o.side === 1) o.leave = 0.8 + Math.random() * 0.6; }
   }
 
   // ---- falls and ends --------------------------------------------------------------------------------------------------
@@ -118,6 +120,5 @@ export class Rift {
   sky() {
     const g = this.g, t = g.time; this.glow += ((this.bossMob?.alive ? 1 : 0) - this.glow) * 0.02; const k = this.glow, f = 1 + Math.sin(t * 0.7) * 0.06; g.engine.sky.umbral();
     U.uZenith.value.set(0.035 + k * 0.03, 0.02, 0.075 - k * 0.03); U.uHorizon.value.set((0.34 + k * 0.2) * f, 0.11, 0.16 - k * 0.06); U.uGlow.value.set(1.7 * f, 0.5, 0.16); U.uSunCol.value.set(3.3 + k, 1.45 - k * 0.4, 0.85 - k * 0.4); U.uSunDir.value.set(-0.5, 0.42, 0.62).normalize(); U.uAmbient.value.set(0.19, 0.13, 0.27); U.uBounce.value.set(0.2, 0.075, 0.05); U.uFog.value.x = 0.0062; g.engine.view.grade.exposure = 1.18;
-    const h = g.hero; for (let i = 0; i < 2; i++) if (Math.random() < 0.75) { const a = Math.random() * 6.28, r = 3 + Math.random() * 26; g.fx.emit(2, h.x + Math.sin(a) * r, h.y - 5 + Math.random() * 12, h.z + Math.cos(a) * r, { v: 0.3, up: 0.9, s: 0.045, life: 3.2, c: [1.5, 0.45, 0.1], drag: 0.1 }); }
   }
 }

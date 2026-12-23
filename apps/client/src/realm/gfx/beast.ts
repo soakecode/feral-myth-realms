@@ -10,6 +10,8 @@ const RIG: Record<'horse' | 'wolf', Rig> = {
 };
 const REST = new Float32Array(19 * 4).map((_, i) => (i % 4 === 3 ? 1 : 0));
 
+/** Turns of each joint, shared by every animal, and when each leg lands. */
+const RX = new Float32Array(19), RY = new Float32Array(19), RZ = new Float32Array(19), WALK = [0.25, 0.75, 0, 0.5], TROT = [0, 0.5, 0.5, 0], GALLOP = [0.48, 0.6, 0, 0.12];
 /** Procedural four-legged gait: walk, trot and gallop blended by ground speed. */
 export class Beast {
   readonly row: number;
@@ -29,8 +31,8 @@ export class Beast {
     const want = v < a ? v / a : v < b ? 1 + (v - a) / (b - a) : 2; this.gait += (want - this.gait) * Math.min(1, dt * 7);
     const k = this.gait, str = k < 1 ? g.stride[0] + (g.stride[1] - g.stride[0]) * k * 0.4 : g.stride[1] + (g.stride[2] - g.stride[1]) * (k - 1); this.ph = (this.ph + (dt * this.speed) / S / str) % 1;
     if (!visible) return;
-    const TAU = Math.PI * 2, run = Math.max(0, Math.min(1, k - 1)), go = Math.min(1, k * 1.6), rx = new Float32Array(19), ry = new Float32Array(19), rz = new Float32Array(19), D = Math.min(1, this.dead);
-    const off = (i: number) => { const w = [0.25, 0.75, 0, 0.5][i], t = [0, 0.5, 0.5, 0][i], l = [0.48, 0.6, 0, 0.12][i]; return k < 1 ? (k < 0.55 ? w : t) : run > 0.5 ? l : t; };
+    const TAU = Math.PI * 2, run = Math.max(0, Math.min(1, k - 1)), go = Math.min(1, k * 1.6), rx = RX.fill(0), ry = RY.fill(0), rz = RZ.fill(0), D = Math.min(1, this.dead);
+    const off = (i: number) => { const w = WALK[i], t = TROT[i], l = GALLOP[i]; return k < 1 ? (k < 0.55 ? w : t) : run > 0.5 ? l : t; };
     let bob = Math.sin(this.ph * TAU * 2) * 0.025 * go * (1 - run) + Math.sin(this.ph * TAU + 0.6) * (horse ? 0.09 : 0.06) * run; bob *= horse ? 1 : 0.7;
     const br = Math.sin(this.t * 1.6), gp = Math.sin(this.ph * TAU) * 0.13 * run;
     rx[0] = gp - this.rear * 0.85; rx[1] = -gp * 0.8 + run * 0.05; rz[0] = Math.sin(this.ph * TAU) * 0.03 * go * (1 - run);
@@ -53,8 +55,8 @@ export class Beast {
       const n = i * 4; Q[n] = qx * lw + qw * lx + qy * lz - qz * ly; Q[n + 1] = qy * lw + qw * ly + qz * lx - qx * lz; Q[n + 2] = qz * lw + qw * lz + qx * ly - qy * lx; Q[n + 3] = qw * lw - qx * lx - qy * ly - qz * lz;
       const tx = 2 * (qy * oz - qz * oy), ty = 2 * (qz * ox - qx * oz), tz = 2 * (qx * oy - qy * ox);
       P[i * 3] = px + S * (ox + qw * tx + qy * tz - qz * ty); P[i * 3 + 1] = py + S * (oy + qw * ty + qz * tx - qx * tz); P[i * 3 + 2] = pz + S * (oz + qw * tz + qx * ty - qy * tx);
-      this.r.write(this.row, i, Q, n, P[i * 3], P[i * 3 + 1], P[i * 3 + 2], REST, this.rp, S);
     }
+    this.r.skin(this.row, 0, 19, Q, P, REST, this.rp, S);
     this.r.set(this.row, 0, this.tint[0], this.tint[1], this.tint[2], this.row * 0.37); this.r.set(this.row, 1, this.flash, this.blood, 0, this.glow);
   }
   /** Where the rider sits, in world space. */

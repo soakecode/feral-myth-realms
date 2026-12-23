@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { material } from './glsl.js';
 import type { View } from './view.js';
+import { len3 } from '../world/metric.js';
 
 type RGB = [number, number, number];
 const LINES = 160, MARKS = 64;
@@ -46,7 +47,7 @@ void main(){vec3 n=iB.xyz,u=normalize(abs(n.y)>.9?cross(n,vec3(1.,0.,0.)):cross(
   /** A jagged arc, redrawn differently every frame while it lasts. */
   arc(a: RGB, b: RGB, c: RGB, w = 0.05, life = 0.12) { if (this.live.length > 70) this.live.shift(); this.live.push({ a, b, w, c, t: 0, m: life, k: L.beam, run: 0 }); }
   zigzag(a: RGB, b: RGB, c: RGB, w: number, al = 1) {
-    const d = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = Math.max(3, Math.min(9, Math.round(d / 1.3))), j = Math.min(0.42, d * 0.05); let p = a;
+    const d = len3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = Math.max(3, Math.min(9, Math.round(d / 1.3))), j = Math.min(0.42, d * 0.05); let p = a;
     for (let i = 1; i <= n; i++) { const k = i / n, e = i === n ? 0 : j, q: RGB = [a[0] + (b[0] - a[0]) * k + (Math.random() - 0.5) * 2 * e, a[1] + (b[1] - a[1]) * k + (Math.random() - 0.5) * 2 * e, a[2] + (b[2] - a[2]) * k + (Math.random() - 0.5) * 2 * e]; this.line(...p, ...q, w, c, L.beam, al); p = q; }
   }
   /** Glowing hole left on a surface with normal n. */

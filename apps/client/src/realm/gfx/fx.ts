@@ -2,19 +2,21 @@ import * as T from 'three';
 import type { Fire } from './build.js';
 import { material, MAX_LIGHTS, U } from './glsl.js';
 import type { View } from './view.js';
+import { len } from '../world/metric.js';
 
 const CAP = 900, FL = 72, RINGS = 40, TR = 10, SEG = 14, BARS = 96;
 /** Particle looks. */
 export const P = { smoke: 0, spark: 1, glow: 2, blood: 3, leaf: 4, star: 5 } as const;
 type RGB = [number, number, number];
-interface Part { x: number; y: number; z: number; vx: number; vy: number; vz: number; s: number; gs: number; life: number; max: number; g: number; drag: number; r: number; gr: number; b: number; a: number; k: number; floor: number }
+/** One particle, field by field, inside the shared pool. */
+const VX = 3, S_ = 6, GS = 7, LIFE = 8, MAX = 9, GRAV = 10, DRAG = 11, RGBA = 12, KIND = 16, FLOOR = 17, STRIDE = 18, NONE: RGB = [0, 0, 0], WHITE: RGB = [1, 1, 1];
 export interface Ring { x: number; z: number; r: number; k: number; fill: number; c: RGB; a: number; y?: number; yaw?: number }
 export interface Lamp { x: number; y: number; z: number; r: number; c: RGB }
 interface Trail { pts: Float32Array; n: number; c: RGB; a: number; owner: unknown; live: boolean }
 
 /** Sparks, flames, blood, light shafts, ground markers, blade trails and world-space health bars. */
 export class Fx {
-  private readonly parts: Part[] = [];
+  private readonly pool = new Float32Array(CAP * STRIDE); private live = 0; private turn = 0;
   private readonly pa: T.InstancedBufferAttribute; private readonly pb: T.InstancedBufferAttribute; private readonly pc: T.InstancedBufferAttribute; private readonly pg: T.InstancedBufferGeometry;
   private readonly fa: T.InstancedBufferAttribute; private readonly fb: T.InstancedBufferAttribute; private readonly fg: T.InstancedBufferGeometry;
   private readonly ra: T.InstancedBufferAttribute; private readonly rb: T.InstancedBufferAttribute; private readonly rc: T.InstancedBufferAttribute; private readonly rg: T.InstancedBufferGeometry;
@@ -38,7 +40,7 @@ void main(){vQ=position.xy;vK=iB;vT=iC.w;vS=iA.x*3.1+iA.z;vec3 r=vec3(viewMatrix
   if(iC.w==1.){vec3 v=iC.xyz,f=normalize(p-cameraPosition);float l=length(v);vec3 d=v/max(l,.01),s=normalize(cross(d,f));p+=d*position.y*iA.w*(1.+l*1.1)+s*position.x*iA.w*.5;}
   else{float a=vS+iC.x*.4;float c=cos(a),s=sin(a);vec2 q=vec2(c*position.x-s*position.y,s*position.x+c*position.y);p+=(r*q.x+u*q.y)*iA.w;}
   vP=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-      frag: /* glsl */ `in vec2 vQ;in vec4 vK;flat in float vT;in vec3 vP;flat in float vS;void main(){float d=length(vQ);if(d>1.)discard;vec3 c=vK.rgb;float a=vK.a;if(vT!=1.)a*=smoothstep(.5,3.4,distance(vP,cameraPosition));
+      frag: /* glsl */ `in vec2 vQ;in vec4 vK;flat in float vT;in vec3 vP;flat in float vS;void main(){float d=length(vQ);if(d>1.)discard;vec3 c=vK.rgb;float a=vK.a;if(vT!=1.)a*=smoothstep(.5,3.4,distance(vP,cameraPosition));if(vT==0.||vT==2.)a*=airGap(vP,vT==0.?.45:.2);
   if(vT==0.){float n=texture(uNoise,vQ*.13+vS*.17).r;float e=smoothstep(1.,.15,d+(n-.5)*1.1);a*=e*.62;vec3 l=c*(uAmbient*1.2+uSunCol*.42*shadowAt(vP,vec3(0.,1.,0.))+torches(vP,vec3(0.,1.,0.))*1.2);outColor=vec4(applyFog(l,vP)*a,a);return;}
   if(vT==1.){a*=(1.-abs(vQ.x))*(1.-vQ.y*vQ.y);outColor=vec4(c*a*3.,0.);return;}
   if(vT==2.){a*=pow(1.-d,2.2);outColor=vec4(c*a*2.4,0.);return;}
@@ -78,10 +80,13 @@ void main(){vQ=position.xy;vK=iB;vT=iC.w;vS=iA.x*3.1+iA.z;vec3 r=vec3(viewMatrix
 
   // ---- particles ---------------------------------------------------------------------------
   emit(k: number, x: number, y: number, z: number, o: { n?: number; v?: number; up?: number; s?: number; gs?: number; life?: number; g?: number; drag?: number; c?: RGB; a?: number; dir?: RGB; spread?: number; r?: number }) {
-    const n = o.n ?? 1, v = o.v ?? 1, sp = o.spread ?? 1, d = o.dir ?? [0, 0, 0], c = o.c ?? [1, 1, 1], R = o.r ?? 0.05;
+    const n = o.n ?? 1, v = o.v ?? 1, sp = o.spread ?? 1, d = o.dir ?? NONE, c = o.c ?? WHITE, R = o.r ?? 0.05, P_ = this.pool, floor = k === P.blood || k === P.spark ? this.floor(x, z) + 0.03 : -999;
     for (let i = 0; i < n; i++) {
-      if (this.parts.length >= CAP) this.parts.shift(); const m = (o.life ?? 0.6) * (0.65 + Math.random() * 0.7), a = Math.random() * 6.283, e = Math.random() * 2 - 1, q = Math.sqrt(1 - e * e), w = v * (0.35 + Math.random() * 0.9);
-      this.parts.push({ x: x + (Math.random() - 0.5) * 2 * R, y: y + (Math.random() - 0.5) * 2 * R, z: z + (Math.random() - 0.5) * 2 * R, vx: (Math.cos(a) * q * sp + d[0]) * w, vy: (e * sp + d[1]) * w + (o.up ?? 0) * (0.6 + Math.random() * 0.6), vz: (Math.sin(a) * q * sp + d[2]) * w, s: (o.s ?? 0.1) * (0.7 + Math.random() * 0.6), gs: o.gs ?? 0, life: m, max: m, g: o.g ?? 0, drag: o.drag ?? 0.5, r: c[0], gr: c[1], b: c[2], a: o.a ?? 1, k, floor: k === P.blood || k === P.spark ? this.floor(x, z) + 0.03 : -999 });
+      const at = (this.live < CAP ? this.live++ : (this.turn = (this.turn + 1) % CAP)) * STRIDE, m = (o.life ?? 0.6) * (0.65 + Math.random() * 0.7), a = Math.random() * 6.283, e = Math.random() * 2 - 1, q = Math.sqrt(1 - e * e), w = v * (0.35 + Math.random() * 0.9);
+      P_[at] = x + (Math.random() - 0.5) * 2 * R; P_[at + 1] = y + (Math.random() - 0.5) * 2 * R; P_[at + 2] = z + (Math.random() - 0.5) * 2 * R;
+      P_[at + VX] = (Math.cos(a) * q * sp + d[0]) * w; P_[at + VX + 1] = (e * sp + d[1]) * w + (o.up ?? 0) * (0.6 + Math.random() * 0.6); P_[at + VX + 2] = (Math.sin(a) * q * sp + d[2]) * w;
+      P_[at + S_] = (o.s ?? 0.1) * (0.7 + Math.random() * 0.6); P_[at + GS] = o.gs ?? 0; P_[at + LIFE] = P_[at + MAX] = m; P_[at + GRAV] = o.g ?? 0; P_[at + DRAG] = o.drag ?? 0.5;
+      P_[at + RGBA] = c[0]; P_[at + RGBA + 1] = c[1]; P_[at + RGBA + 2] = c[2]; P_[at + RGBA + 3] = o.a ?? 1; P_[at + KIND] = k; P_[at + FLOOR] = floor;
     }
   }
   hit(x: number, y: number, z: number, dir: RGB, kind: 'flesh' | 'metal' | 'stone' | 'bone' | 'wood', power = 1) {
@@ -95,23 +100,26 @@ void main(){vQ=position.xy;vK=iB;vT=iC.w;vS=iA.x*3.1+iA.z;vec3 r=vec3(viewMatrix
 
   // ---- blade trails ----------------------------------------------------------------------------
   trail(owner: unknown, ax: number, ay: number, az: number, bx: number, by: number, bz: number, c: RGB) {
-    let t = this.trails.find((q) => q.owner === owner && q.live); if (!t) { if (this.trails.length >= TR) return; t = { pts: new Float32Array(SEG * 6), n: 0, c, a: 1, owner, live: true }; this.trails.push(t); }
-    t.a = 1; t.c = c; if (t.n === SEG) t.pts.copyWithin(0, 6); else t.n++; t.pts.set([ax, ay, az, bx, by, bz], (t.n - 1) * 6);
+    let t: Trail | undefined; for (const q of this.trails) if (q.live && q.owner === owner) { t = q; break; } if (!t) { if (this.trails.length >= TR) return; t = { pts: new Float32Array(SEG * 6), n: 0, c, a: 1, owner, live: true }; this.trails.push(t); }
+    t.a = 1; t.c = c; if (t.n === SEG) t.pts.copyWithin(0, 6); else t.n++; const p = t.pts, i = (t.n - 1) * 6; p[i] = ax; p[i + 1] = ay; p[i + 2] = az; p[i + 3] = bx; p[i + 4] = by; p[i + 5] = bz;
   }
   endTrail(owner: unknown) { for (const t of this.trails) if (t.owner === owner) t.live = false; }
 
   update(dt: number, cam: T.Vector3) {
-    const dead: number[] = []; let i = 0;
-    for (const p of this.parts) {
-      p.life -= dt; if (p.life <= 0) { dead.push(i++); continue; } const d = Math.exp(-p.drag * dt * (p.k === P.smoke ? 2.4 : 1)); p.vx *= d; p.vz *= d; p.vy = p.vy * d - p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.s += p.gs * dt;
-      if (p.y < p.floor) { p.y = p.floor; p.vx *= 0.4; p.vz *= 0.4; p.vy = p.k === P.spark ? -p.vy * 0.35 : 0; }
-      const t = p.life / p.max, f = p.k === P.smoke ? Math.min(1, (1 - t) * 6) * t : Math.min(1, t * 2.4), j = i++; this.pa.setXYZW(j, p.x, p.y, p.z, p.s); this.pb.setXYZW(j, p.r, p.gr, p.b, p.a * f); this.pc.setXYZW(j, p.k === P.spark ? p.vx * 0.12 : p.life, p.vy * 0.12, p.vz * 0.12, p.k);
+    const p = this.pool, A = this.pa.array, B = this.pb.array, C = this.pc.array;
+    for (let i = 0; i < this.live;) {
+      const o = i * STRIDE; if ((p[o + LIFE] -= dt) <= 0) { const l = --this.live * STRIDE; if (l !== o) p.copyWithin(o, l, l + STRIDE); continue; } // the last one takes its place
+      const k = p[o + KIND], d = Math.exp(-p[o + DRAG] * dt * (k === P.smoke ? 2.4 : 1)); p[o + VX] *= d; p[o + VX + 2] *= d; p[o + VX + 1] = p[o + VX + 1] * d - p[o + GRAV] * dt;
+      p[o] += p[o + VX] * dt; p[o + 1] += p[o + VX + 1] * dt; p[o + 2] += p[o + VX + 2] * dt; p[o + S_] += p[o + GS] * dt;
+      if (p[o + 1] < p[o + FLOOR]) { p[o + 1] = p[o + FLOOR]; p[o + VX] *= 0.4; p[o + VX + 2] *= 0.4; p[o + VX + 1] = k === P.spark ? -p[o + VX + 1] * 0.35 : 0; }
+      const t = p[o + LIFE] / p[o + MAX], f = k === P.smoke ? Math.min(1, (1 - t) * 6) * t : Math.min(1, t * 2.4), j = i++ * 4;
+      A[j] = p[o]; A[j + 1] = p[o + 1]; A[j + 2] = p[o + 2]; A[j + 3] = p[o + S_]; B[j] = p[o + RGBA]; B[j + 1] = p[o + RGBA + 1]; B[j + 2] = p[o + RGBA + 2]; B[j + 3] = p[o + RGBA + 3] * f;
+      C[j] = k === P.spark ? p[o + VX] * 0.12 : p[o + LIFE]; C[j + 1] = p[o + VX + 1] * 0.12; C[j + 2] = p[o + VX + 2] * 0.12; C[j + 3] = k;
     }
-    for (let k = dead.length - 1; k >= 0; k--) { const j = dead[k], l = this.parts.length - 1; if (j !== l) { this.parts[j] = this.parts[l]; for (const a of [this.pa, this.pb, this.pc]) a.setXYZW(j, a.getX(l), a.getY(l), a.getZ(l), a.getW(l)); } this.parts.pop(); }
-    this.flush(this.pg, this.parts.length, this.pa, this.pb, this.pc);
+    this.flush(this.pg, this.live, this.pa, this.pb, this.pc);
 
-    if ((this.scan -= dt) <= 0) { this.scan = 0.35; this.near = this.fires.filter((f) => Math.abs(f.x - cam.x) < 230 && Math.abs(f.z - cam.z) < 230).sort((a, b) => Math.hypot(a.x - cam.x, a.z - cam.z) - Math.hypot(b.x - cam.x, b.z - cam.z)).slice(0, FL - 24); }
-    let n = 0; for (const f of this.near) { this.fa.setXYZW(n, f.x, f.y, f.z, 0.62 * f.s + 0.12); this.fb.setXYZW(n++, 0, 0, 0, 0); if (Math.random() < dt * 1.6 * f.s && Math.hypot(f.x - cam.x, f.z - cam.z) < 30) this.emit(P.glow, f.x, f.y + f.s * 0.6, f.z, { v: 0.25, up: 1.1, s: 0.018, life: 1.3, drag: 0.2, c: [1, 0.4, 0.08], r: 0.15 * f.s }); }
+    if ((this.scan -= dt) <= 0) { this.scan = 0.35; this.near = this.fires.filter((f) => Math.abs(f.x - cam.x) < 230 && Math.abs(f.z - cam.z) < 230).sort((a, b) => len(a.x - cam.x, a.z - cam.z) - len(b.x - cam.x, b.z - cam.z)).slice(0, FL - 24); }
+    let n = 0; for (const f of this.near) { this.fa.setXYZW(n, f.x, f.y, f.z, 0.62 * f.s + 0.12); this.fb.setXYZW(n++, 0, 0, 0, 0); if (Math.random() < dt * 1.6 * f.s && len(f.x - cam.x, f.z - cam.z) < 30) this.emit(P.glow, f.x, f.y + f.s * 0.6, f.z, { v: 0.25, up: 1.1, s: 0.018, life: 1.3, drag: 0.2, c: [1, 0.4, 0.08], r: 0.15 * f.s }); }
     for (const b of this.beams) { if (n >= FL) break; this.fa.setXYZW(n, b.x, b.y, b.z, b.h); this.fb.setXYZW(n++, b.c[0] * b.a, b.c[1] * b.a, b.c[2] * b.a, b.w); } this.beams.length = 0; this.flush(this.fg, n, this.fa, this.fb);
 
     n = 0; for (const r of this.rings) { if (n >= RINGS) break; this.ra.setXYZW(n, r.x, r.z, r.r, 0); this.rb.setXYZW(n, r.c[0], r.c[1], r.c[2], r.a); this.rc.setXYZW(n++, r.fill, r.yaw ?? 0, r.y ?? -999, r.k); } this.rings.length = 0; this.flush(this.rg, n, this.ra, this.rb, this.rc);

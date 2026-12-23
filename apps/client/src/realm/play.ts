@@ -4,7 +4,7 @@ import { Figure } from './gfx/figure.js';
 import { Builder, DAY } from './gfx/build.js';
 import { Fx } from './gfx/fx.js';
 import { U } from './gfx/glsl.js';
-import type { Tier } from './gfx/view.js';
+import { LADDER, type Tier } from './gfx/view.js';
 import { Engine } from './engine.js';
 import { Game, SETTINGS, type Save } from './game/game.js';
 import { HEROES, type HeroId } from './game/defs.js';
@@ -45,7 +45,7 @@ export async function stage(canvas: HTMLCanvasElement, wait: Promise<Parts>) {
     requestAnimationFrame(tick); const raw = Math.min(0.1, (now - last) / 1000), dt = Math.min(0.05, raw); last = now; frames++; sum += raw; if (sum > 0.5) { if (hud) hud.stats = `${Math.round(frames / sum)} fps · ${V.internal.join('×')} · ${V.calls} llamadas · ${Math.round(V.tris / 1000)}k triángulos`; frames = 0; sum = 0; }
     if (!live) { attract(dt); if (settled && ++idle % 12 === 0) game.foci.idle() || E.cast.idle(); return; }
     if (!game.paused) game.update(dt); hud!.update(dt); game.input.flush(); if (game.paused && ++skip % 2) return; E.frame(game.paused ? 0.0001 : raw, game.focus);
-    if (SETTINGS.quality === 'auto' && !game.paused) { tired = V.frameMs > 25 && V.scale <= V.spec.minScale + 0.02 ? tired + raw : 0; if (tired > 5) { tired = 0; if (V.tier === 'high') V.setTier('medium'); else if (V.tier === 'medium') V.setTier('low'); } }
+    if (SETTINGS.quality === 'auto' && !game.paused) { tired = V.frameMs > 25 && V.scale <= V.spec.minScale + 0.02 ? tired + raw : 0; if (tired > 5) { tired = 0; const i = LADDER.indexOf(V.tier); if (i > 0) V.setTier(LADDER[i - 1]); } }
   };
   await V.warm(); settled = true; last = performance.now(); attract(0.001); requestAnimationFrame(tick); void E.arrays.load(1);
   return {

@@ -55,7 +55,7 @@ vec4 A;vec4 M;
 void lay(float l,vec2 uv,vec2 dx,vec2 dy,float w,vec3 tint,float ov,mat2 r){
   vec4 a=textureGrad(uAlb,vec3(uv,l),dx,dy),m=textureGrad(uNrm,vec3(uv,l),dx,dy);
   float k=ov>=1.?1.:smoothstep(0.,1.,sat(w*2.2-1.+a.a*1.2-A.a*.55)*1.0);
-  k=ov>=1.?1.:max(k,smoothstep(.8,1.,w));
+  k=ov>=1.?1.:max(mix(k,smoothstep(.08,.92,w),smoothstep(26.,72.,vD)),smoothstep(.8,1.,w)); // from afar the relief of a tile would show as a grid
   a.rgb*=a.rgb*tint;m.xy=(m.xy*2.-1.)*r;
   A=mix(A,a,k);M=mix(M,m,k);
 }
@@ -152,7 +152,26 @@ export class Water {
       transparent: true, depthWrite: false, side: T.DoubleSide,
       vert: /* glsl */ `out vec3 vP;void main(){vec3 p=position;p.xz+=cameraPosition.xz;float d=length(position.xz);
         float a=smoothstep(260.,20.,d);p.y=a*(.13*sin(p.x*.21+uTime*1.1)+.1*sin(p.z*.27-p.x*.09+uTime*1.35));vP=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
-      frag: /* glsl */ `in vec3 vP;
+      frag: /* glsl */ `in vec3 vP;uniform sampler2D uPast;
+#if MIRROR>0
+/** What the camera saw last frame along a reflected ray; alpha says how much of it can be believed. */
+vec4 mirror(vec3 p,vec3 r,float d){
+  if(uPastOn<.5)return vec4(0.);
+  float g=pow(110./(.3+d*.01),1./float(MIRROR)),b=0.,t=(.3+d*.01)*(.9+.2*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))));
+  for(int i=0;i<MIRROR;i++){
+    vec4 c=uPastVP*vec4(p+r*t,1.);vec2 u=c.xy/c.w*.5+.5;if(c.w<.2||u.x!=clamp(u.x,0.,1.)||u.y!=clamp(u.y,0.,1.))break;
+    float z=textureLod(uPastZ,u,0.).r,k=c.w-z;
+    if(k>0.&&k<(t-b)*1.5+.3&&z>.3){
+      for(int j=0;j<5;j++){float m=(b+t)*.5;vec4 e=uPastVP*vec4(p+r*m,1.);if(e.w>textureLod(uPastZ,e.xy/e.w*.5+.5,0.).r)t=m;else b=m;}
+      c=uPastVP*vec4(p+r*t,1.);u=c.xy/c.w*.5+.5;
+      if(abs(c.w-textureLod(uPastZ,u,0.).r)>.35+t*.06)return vec4(0.);
+      vec2 e=smoothstep(vec2(0.),vec2(.1,.14),u)*smoothstep(vec2(0.),vec2(.1,.14),1.-u);return vec4(textureLod(uPast,u,0.).rgb,e.x*e.y);
+    }
+    b=t;t*=g;
+  }
+  return vec4(0.);
+}
+#endif
 void main(){
   vec3 v=vP-cameraPosition;float d=length(v);vec3 V=-v/d;
   float gh=groundH(vP.xz),dep=max(0.,vP.y-gh);
@@ -166,6 +185,9 @@ void main(){
   vec3 ref=skyBase(R);float occ=0.,lh=0.;vec3 Q=reflect(-V,normalize(vec3(a.x*amp*.16,1.,a.y*amp*.16)));Q.y=abs(Q.y)+.004;
   float t=6.;for(int i=0;i<11;i++){vec3 q=vP+Q*t;float g=groundH(q.xz)+6.*smoothstep(3.,14.,groundH(q.xz)),k=smoothstep(0.,.05,(g-q.y)/t);if(k>occ){occ=k;lh=g;}t*=1.62;}
   if(occ>0.){vec3 land=mix(vec3(.022,.034,.014),vec3(.1,.095,.085),smoothstep(50.,150.,lh))*(uAmbient+uSunCol*.24*sh);ref=mix(ref,mix(land,uHorizon,sat(d/2600.)),occ*.82);}
+  #if MIRROR>0
+  if(d<160.){vec4 seen=mirror(vP,normalize(Q+vec3(a.x,0.,a.y)*amp*.1),d);ref=mix(ref,seen.rgb,seen.a*smoothstep(160.,110.,d));}
+  #endif
   vec3 deep=vec3(.006,.045,.058),shal=vec3(.045,.17,.15);
   vec3 body=mix(shal,deep,1.-exp(-dep*.32))*(uAmbient*.95+uSunCol*(.09+.13*sh));
   vec3 H=normalize(V+uSunDir);float sp=pow(max(dot(n,H),0.),mix(420.,130.,smoothstep(100.,1500.,d)));

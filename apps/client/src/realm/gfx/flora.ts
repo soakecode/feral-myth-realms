@@ -5,6 +5,7 @@ import type { Ground } from '../world/ground.js';
 import { rng } from '../world/gen.js';
 import { COMMON, depthMaterial, material, U } from './glsl.js';
 import type { View } from './view.js';
+import { len, len3 } from '../world/metric.js';
 
 // ---- leaf atlas: 2×2 tiles of real twigs, leaves drawn at their true size --------
 let ATLAS: T.CanvasTexture | null = null; const GROWN = new Map<string, T.BufferGeometry>();
@@ -98,7 +99,7 @@ function grow(kind: number, seed: number, lod: number): T.BufferGeometry {
     for (const [cx, cy] of [[0, 1], [1, 1], [1, 0], [0, 0]]) {
       const v = new T.Vector3((cx - 0.5) * w, (1 - cy - pivot) * h, 0).applyQuaternion(q).add(at), m = v.clone().sub(centre).normalize().lerp(nv, 0.55).normalize();
       b.p.push(v.x, v.y, v.z); b.n.push(m.x, m.y, m.z); b.u.push(...uv(cx, cy, s.tile));
-      b.c.push(kind === 1 ? 0.42 + 0.58 * Math.min(1, Math.hypot(v.x, v.z) / (0.02 + (1 - v.y) * 0.2)) : 0.34 + 0.66 * T.MathUtils.smoothstep(rel, 0.06, 0.3) * (0.75 + 0.25 * nv.y), 10 + r());
+      b.c.push(kind === 1 ? 0.42 + 0.58 * Math.min(1, len(v.x, v.z) / (0.02 + (1 - v.y) * 0.2)) : 0.34 + 0.66 * T.MathUtils.smoothstep(rel, 0.06, 0.3) * (0.75 + 0.25 * nv.y), 10 + r());
     }
     b.i.push(o, o + 1, o + 2, o, o + 2, o + 3);
   };
@@ -153,24 +154,35 @@ void main(){
   float c=cos(iRot.x),s=sin(iRot.x);mat2 R=mat2(c,s,-s,c);
   vec3 p=position*iPos.w*treeK(iPos.xz);p.xz=R*p.xz;vec3 n=normal;n.xz=R*n.xz;
   float h=position.y,leaf=step(9.,aC.y);
+  #ifdef THIN
+  if(leaf>.5&&fract(aC.y*7.31)>.72){gl_Position=vec4(2.,2.,2.,1.);vUv=uv;vC=aC;return;} // light gets through some of the leaves
+  p.xz+=uWind.xy*uWind.z*(h*h)*iPos.w*.011; // the lean of the wind without its gusts: this shadow is kept from frame to frame
+  #else
   float ph=iPos.x*.07+iPos.z*.09,g=textureLod(uNoise,iPos.xz*.004-uWind.xy*uTime*.03,0.).r;
   float sw=(g-.3)*uWind.z*(h*h)*iPos.w*.055+sin(uTime*1.3+ph)*h*h*iPos.w*.006;
   p.xz+=uWind.xy*sw;
   p+=leaf*n*sin(uTime*(2.4+g*2.)+ph+position.x*31.+position.z*27.)*iPos.w*.0022*uWind.z;
+  #endif
   vP=iPos.xyz+p;vN=n;vUv=uv;vC=aC;vTint=iRot.y;vL=position;
   gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);
 }`;
 
 const LEAF_TINT = /* glsl */ `vec3 leafTint(float kind,float t){vec3 a=kind<.5?vec3(.86,.84,.66):kind<1.5?vec3(.86,.88,.8):vec3(1.02,.94,.56);return a*mix(vec3(.62,.72,.66),vec3(1.2,1.02,.74),t);}`;
 
+/** Steps the distance is sorted into, and trees of a kind that shade the surroundings of the hero. */
+const BANDS = 96, SHADE = 120;
+/** Trees of one shape drawn in one go; `far` casts the shadow they throw away from the hero. */
+interface Lot { mesh: T.Mesh; far?: T.Mesh; pos: T.InstancedBufferAttribute; rot: T.InstancedBufferAttribute; n: number }
 export class Forest {
   private readonly trees: Float32Array;
   private readonly grid = new Map<number, number[]>();
-  private readonly lods: Array<{ mesh: T.Mesh; pos: T.InstancedBufferAttribute; rot: T.InstancedBufferAttribute; n: number }> = [];
+  private readonly lods: Lot[] = [];
+  /** Those whose shadow falls near the hero. */
+  private readonly shade: Lot[] = [];
   private readonly chunks: T.Mesh[] = [];
   private readonly band: { value: T.Vector4 };
-  private last = new T.Vector3(1e9, 0, 0);
-  private readonly CAP = [90, 460];
+  private last = new T.Vector3(1e9, 0, 0); private readonly lit = new T.Vector3();
+  private readonly CAP = [150, 820];
   /** 1 when felled by the player or a siege; indexes the source list. */
   readonly gone: Uint8Array;
 
@@ -219,26 +231,30 @@ void main(){
     if(uKind>1.5){float b=texture(uNoise,vec2(vUv.x*.35,vUv.y*2.2)).g;al=mix(vec3(.5,.48,.43),vec3(.05,.045,.04),smoothstep(.56,.66,b))*(.6+.6*t.a);}
     else if(uKind>.5)al*=vec3(1.05,.86,.74);
     al=mix(al,vec3(.05,.075,.02),smoothstep(.1,.0,vL.y)*.6*t.a);
-    vec3 dx=dFdx(vP),dy=dFdy(vP);vec2 ux=dFdx(u),uy=dFdy(u);vec3 tg=normalize(dx*uy.y-dy*ux.y+1e-6),bt=normalize(cross(n,tg));m.xy=m.xy*2.-1.;
-    vec3 p=normalize(n+(tg*m.x+bt*m.y)*1.1);
+    vec3 gu,gv;tangents(n,vP,u,gu,gv);m.xy=m.xy*2.-1.;
+    vec3 p=normalize(n+(normalize(gu+1e-7)*m.x+normalize(gv+1e-7)*m.y)*1.1);
     c=light(al,p,vP,.85,0.,vC.x*m.w,0.,shadowAt(vP,n));
   }
   outColor=vec4(applyFog(c,vP),a);
 }`.replace('textureQueryLodX', 'max(0.,log2(max(length(dFdx(vUv)),length(dFdy(vUv)))*1024.))');
-    const a2c = view.spec.samples > 0;
     for (let kind = 0; kind < 3; kind++) {
       const uni = { uLeaf: atlas, uAlb: U.uAlb, uNrm: U.uNrm, uBand: this.band, uKind: { value: kind } };
       const mat = material({ side: T.DoubleSide, vert: TREE_VERT, frag, uniforms: uni, depthFunc: T.EqualDepth, depthWrite: false });
-      const pre = material({ side: T.DoubleSide, vert: TREE_VERT, frag, uniforms: uni, defines: a2c ? { PRE: 1, A2C: 1 } : { PRE: 1 }, alphaToCoverage: a2c, colorWrite: false });
-      const dep = depthMaterial({ vert: TREE_VERT, uniforms: uni, frag: 'in vec2 vUv;in vec2 vC;uniform sampler2D uLeaf;void main(){if(vC.y>9.&&textureLod(uLeaf,vUv,1.5).a<.4)discard;}' });
+      const pre = material({ side: T.DoubleSide, vert: TREE_VERT, frag, uniforms: uni, defines: { PRE: 1 }, cover: true, colorWrite: false });
+      const dep = depthMaterial({ vert: TREE_VERT, uniforms: uni, defines: { THIN: 1 }, frag: 'in vec2 vUv;in vec2 vC;uniform sampler2D uLeaf;void main(){if(vC.y>9.&&textureLod(uLeaf,vUv,1.5).a<.4)discard;}' });
       for (let v = 0; v < 2; v++) for (let lod = 0; lod < 2; lod++) {
         const id = `${kind}${v}${lod}`, g0 = GROWN.get(id) ?? grow(kind, 3 + v * 5, lod), g = new T.InstancedBufferGeometry(); g.index = g0.index; Object.assign(g.attributes, g0.attributes); GROWN.set(id, g0);
         const pos = new T.InstancedBufferAttribute(new Float32Array(this.CAP[lod] * 4), 4), rot = new T.InstancedBufferAttribute(new Float32Array(this.CAP[lod] * 2), 2);
         pos.setUsage(T.DynamicDrawUsage); rot.setUsage(T.DynamicDrawUsage); g.setAttribute('iPos', pos); g.setAttribute('iRot', rot); g.instanceCount = 0;
         const mesh = new T.Mesh(g, mat); mesh.frustumCulled = false; mesh.renderOrder = 15;
         const first = new T.Mesh(g, pre); first.frustumCulled = false; first.renderOrder = lod ? 14 : 12; mesh.add(first); // hidden along with its parent
-        view.cast(mesh, dep, lod === 1); view.scene.add(mesh);
+        view.scene.add(mesh);
         this.lods[(kind * 2 + v) * 2 + lod] = { mesh, pos, rot, n: 0 };
+        if (lod) { // every shadow is that of the light tree
+          for (const k of [0, 1]) { const l = this.lods[(kind * 2 + v) * 2 + k], far = new T.InstancedBufferGeometry(); far.instanceCount = 0; far.index = g0.index; Object.assign(far.attributes, g0.attributes); far.setAttribute('iPos', l.pos); far.setAttribute('iRot', l.rot); l.far = new T.Mesh(far, dep); view.root(l.far, true); }
+          const sg = new T.InstancedBufferGeometry(), sp = new T.InstancedBufferAttribute(new Float32Array(SHADE * 4), 4), sr = new T.InstancedBufferAttribute(new Float32Array(SHADE * 2), 2); sg.index = g0.index; Object.assign(sg.attributes, g0.attributes); sp.setUsage(T.DynamicDrawUsage); sr.setUsage(T.DynamicDrawUsage); sg.setAttribute('iPos', sp); sg.setAttribute('iRot', sr); sg.instanceCount = 0;
+          const sm = new T.Mesh(sg, dep); view.root(sm, false); this.shade[kind * 2 + v] = { mesh: sm, pos: sp, rot: sr, n: 0 };
+        }
       }
     }
     this.impostors(atlas);
@@ -264,7 +280,7 @@ void main(){
     }
     gl.setRenderTarget(null); }
 
-    const mt = material({ side: T.DoubleSide, uniforms: { uImp: { value: rt.texture }, uBand: this.band }, alphaToCoverage: this.view.spec.samples > 0, defines: this.view.spec.samples > 0 ? { A2C: 1 } : {},
+    const mt = material({ side: T.DoubleSide, uniforms: { uImp: { value: rt.texture }, uBand: this.band }, cover: true,
       vert: /* glsl */ `in vec4 iPos;in vec2 iRot;uniform vec4 uBand;out vec3 vP;out vec2 vUv;out vec3 vR;out vec3 vF;out float vTint;out float vH;
 void main(){
   vec3 to=cameraPosition-iPos.xyz;float d=length(to);
@@ -311,6 +327,7 @@ void main(){
   }
   private bare(g: T.BufferGeometry) { const b = new T.BufferGeometry(); b.index = g.index; for (const k of ['position', 'normal', 'uv', 'aC']) b.setAttribute(k, g.attributes[k]); return b; }
 
+  /** Trees in range, sorted by distance into bands. */ private readonly found = new Int32Array(4096); private readonly bin = new Uint8Array(4096); private readonly order = new Int32Array(4096); private readonly count = new Int32Array(BANDS + 1);
   /** Trunks near a point, for collisions. */
   near(x: number, z: number, r: number, f: (tx: number, tz: number, rad: number, i: number) => void) {
     const a = Math.floor((x - r + HALF) / 32), b = Math.floor((x + r + HALF) / 32), c = Math.floor((z - r + HALF) / 32), d = Math.floor((z + r + HALF) / 32);
@@ -323,23 +340,36 @@ void main(){
 
   update(cam: T.PerspectiveCamera) {
     const s = this.view.spec; this.band.value.set(s.treeNear, s.treeMid, s.treeMid * 0.13, 0);
-    if (cam.position.distanceTo(this.last) < 2.2) return;
-    this.last.copy(cam.position);
+    if (cam.position.distanceTo(this.last) < 2.2 && this.lit.distanceToSquared(U.uSunDir.value) < 4e-4) return;
+    this.last.copy(cam.position); this.lit.copy(U.uSunDir.value);
     for (const l of this.lods) l.n = 0;
-    const R = s.treeMid + 4, x = cam.position.x, z = cam.position.z, y = cam.position.y, a = Math.floor((x - R + HALF) / 32), b = Math.floor((x + R + HALF) / 32), c = Math.floor((z - R + HALF) / 32), d = Math.floor((z + R + HALF) / 32), t = this.trees, near: [number, number][] = [];
-    for (let i = a; i <= b; i++) for (let j = c; j <= d; j++) for (const k of this.grid.get((i << 8) | j) ?? []) {
-      if (this.gone[k]) continue;
-      const o = k * 5, q = Math.hypot(t[o] - x, t[o + 1] - y, t[o + 2] - z);
-      if (q <= R) near.push([q, k]);
-    }
+    for (const l of this.shade) l.n = 0;
+    const sun = U.uSunDir.value, f = U.uFocus.value, flat = Math.max(1e-3, len(sun.x, sun.z)), lie = flat / Math.max(0.08, sun.y);
+    const R = s.treeMid + 4, x = cam.position.x, z = cam.position.z, y = cam.position.y, a = Math.floor((x - R + HALF) / 32), b = Math.floor((x + R + HALF) / 32), c = Math.floor((z - R + HALF) / 32), d = Math.floor((z + R + HALF) / 32), t = this.trees, C = this.count.fill(0), I = this.found, B = this.bin; let n = 0;
+    for (let i = a; i <= b; i++) for (let j = c; j <= d; j++) {
+      const cell = this.grid.get((i << 8) | j); if (cell) for (let e = 0; e < cell.length && n < I.length; e++) {
+      const k = cell[e]; if (this.gone[k]) continue;
+      const o = k * 5, q = len3(t[o] - x, t[o + 1] - y, t[o + 2] - z);
+      if (q <= R) { const c = Math.min(BANDS - 1, Math.floor((q / R) * BANDS)); I[n] = k; B[n++] = c; C[c + 1]++; }
+    } }
     // front to back, so hidden leaves are rejected before they are shaded
-    near.sort((p, q) => p[0] - q[0]);
-    for (const [q, k] of near) {
-      const o = k * 5, kind = Math.floor(t[o + 4]); let lod = q < s.treeNear ? 0 : 1, l = this.lods[(kind * 2 + (k & 1)) * 2 + lod];
+    for (let i = 0; i < BANDS; i++) C[i + 1] += C[i]; const O = this.order; for (let i = 0; i < n; i++) O[C[B[i]]++] = I[i];
+    for (let i = 0; i < n; i++) {
+      const k = O[i], o = k * 5, q = len3(t[o] - x, t[o + 1] - y, t[o + 2] - z), kind = Math.floor(t[o + 4]); let lod = q < s.treeNear ? 0 : 1, l = this.lods[(kind * 2 + (k & 1)) * 2 + lod];
       if (l.n >= this.CAP[lod]) { lod = 1; l = this.lods[(kind * 2 + (k & 1)) * 2 + 1]; if (l.n >= this.CAP[1]) continue; }
       l.pos.setXYZW(l.n, t[o], t[o + 1], t[o + 2], t[o + 3]); l.rot.setXY(l.n++, (t[o + 4] % 1) * 6.283, (k * 0.618) % 1);
+      // seen from the sun: beside the hero, and near enough for the crown to reach
+      const w = t[o + 3], vx = t[o] - f.x, vy = t[o + 1] + w * 0.5 - f.y, vz = t[o + 2] - f.z, up = vx * sun.x + vy * sun.y + vz * sun.z, g = this.shade[kind * 2 + (k & 1)];
+      if (up < -40 || g.n >= SHADE || (vx * sun.x + vz * sun.z) / flat - 42 > w * lie || len3(vx - sun.x * up, vy - sun.y * up, vz - sun.z * up) > 40 + w * 0.22) continue;
+      g.pos.setXYZW(g.n, t[o], t[o + 1], t[o + 2], w); g.rot.setXY(g.n++, (t[o + 4] % 1) * 6.283, (k * 0.618) % 1);
     }
-    for (const l of this.lods) { (l.mesh.geometry as T.InstancedBufferGeometry).instanceCount = l.n; l.mesh.visible = l.n > 0; for (const q of [l.pos, l.rot]) { q.clearUpdateRanges(); q.addUpdateRange(0, l.n * q.itemSize); q.needsUpdate = true; } }
+    for (const l of this.shade) this.upload(l);
+    for (const l of this.lods) this.upload(l);
+  }
+  private upload(l: Lot) {
+    (l.mesh.geometry as T.InstancedBufferGeometry).instanceCount = l.n; l.mesh.visible = l.n > 0;
+    if (l.far) { (l.far.geometry as T.InstancedBufferGeometry).instanceCount = l.n; l.far.visible = l.n > 0; }
+    l.pos.clearUpdateRanges(); l.pos.addUpdateRange(0, l.n * 4); l.pos.needsUpdate = true; l.rot.clearUpdateRanges(); l.rot.addUpdateRange(0, l.n * 2); l.rot.needsUpdate = true;
   }
 }
 
@@ -352,31 +382,32 @@ export class Scatter {
   constructor(view: View, private readonly ground: Ground) {
     const src = ground.data.rocks, n = src.length / 4; this.rocks = new Float32Array(n * 5);
     for (let i = 0; i < n; i++) { const x = src[i * 4], z = src[i * 4 + 1], r = src[i * 4 + 2]; this.rocks.set([x, ground.y(x, z) - r * 0.18, z, r, src[i * 4 + 3]], i * 5); }
-    const vert = /* glsl */ `in vec4 iPos;in float iRot;out vec3 vP;out vec3 vN;out vec3 vQ;out float vS;void main(){float c=cos(iRot),s=sin(iRot);mat2 R=mat2(c,s,-s,c);vec3 p=position;vQ=p*iPos.w+iPos.xyz*.37;p.xz=R*p.xz;vec3 n=normal;n.xz=R*n.xz;vN=n;vS=iPos.w;vP=iPos.xyz+p*iPos.w*vec3(1.,.72,1.);gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}`;
-    const mat = material({ vert, uniforms: { uAlb: U.uAlb, uNrm: U.uNrm }, frag: /* glsl */ `in vec3 vP;in vec3 vN;in vec3 vQ;in float vS;uniform sampler2DArray uAlb,uNrm;void main(){
+    const vert = /* glsl */ `in vec4 iPos;in float iRot;out vec3 vP;out vec3 vN;out vec3 vQ;out float vS;flat out float vG;void main(){vG=iPos.w<.62?0.:iRot>5.2?2.:1.;float c=cos(iRot),s=sin(iRot);mat2 R=mat2(c,s,-s,c);vec3 p=position;vQ=p*iPos.w+iPos.xyz*.37;p.xz=R*p.xz;vec3 n=normal;n.xz=R*n.xz;vN=n;vS=iPos.w;vP=iPos.xyz+p*iPos.w*vec3(1.,.72,1.);gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}`;
+    const mat = material({ vert, uniforms: { uAlb: U.uAlb, uNrm: U.uNrm }, frag: /* glsl */ `in vec3 vP;in vec3 vN;in vec3 vQ;in float vS;flat in float vG;uniform sampler2DArray uAlb,uNrm;void main(){
       vec3 n=normalize(vN),b=pow(abs(n),vec3(4.));b/=b.x+b.y+b.z;vec3 q=vQ*.42;vec2 u=b.x>max(b.y,b.z)?q.zy:b.y>b.z?q.xz:q.xy;
       vec4 t=texture(uAlb,vec3(u,2.)),m=texture(uNrm,vec3(u,2.));m.xy=m.xy*2.-1.;vec3 p=normalize(n+(b.x>max(b.y,b.z)?vec3(0.,m.y,m.x):b.y>b.z?vec3(m.x,0.,m.y):vec3(m.xy,0.))*1.2);
       vec3 c=t.rgb*t.rgb*vec3(.82,.8,.76);float moss=smoothstep(.45,.85,p.y+(texture(uNoise,vP.xz*.21).r-.5)*.9)*smoothstep(180.,90.,vP.y)*smoothstep(1.5,5.,vP.y);c=mix(c,vec3(.06,.085,.022)*(.5+t.a),moss*.85);
-      float g=smoothstep(-.02,.45*vS+.1,vP.y-groundH(vP.xz));outColor=vec4(applyFog(light(c,p,vP,m.z,0.,m.w*mix(.4,1.,g),0.,shadowAt(vP,n)),vP),1.);}` });
+      // big stones carry ore: rust seams in most, gold in the rest
+      float metal=0.,rough=m.z;if(vG>.5){vec3 h=vQ*.31;float a=texture(uNoise,h.xy+h.z*.7).r,e=texture(uNoise,h.zy*2.3+h.x).g,v=smoothstep(vG>1.5?.055:.04,.0,abs(a-.5))*smoothstep(.3,.55,e);if(vG>1.5){c=mix(c,vec3(1.,.56,.1),v*.95);metal=v;rough=mix(rough,.3,v);}else c=mix(c,vec3(.24,.075,.025),v*.75);}
+      float g=smoothstep(-.02,.45*vS+.1,vP.y-groundH(vP.xz));outColor=vec4(applyFog(light(c,p,vP,rough,metal,m.w*mix(.4,1.,g),0.,shadowAt(vP,n)),vP),1.);}` });
     const dep = depthMaterial({ vert });
     for (const det of [9, 3]) {
       const ico = new T.IcosahedronGeometry(1, det); ico.deleteAttribute('uv'); ico.deleteAttribute('normal'); const g0 = mergeVertices(ico, 1e-4), p = g0.attributes.position as T.BufferAttribute, r = rng(8), k = Array.from({ length: 9 }, () => [r() * 2 - 1, r() * 2 - 1, r() * 2 - 1, 0.62 + r() * 0.3]);
       for (let i = 0; i < p.count; i++) { // chiselled facets
-        const v = new T.Vector3().fromBufferAttribute(p, i); let d = 1; for (const [a, b, c, w] of k) { const l = Math.hypot(a, b, c), q = (v.x * a + v.y * b + v.z * c) / l; if (q > w) d = Math.min(d, w / q); }
+        const v = new T.Vector3().fromBufferAttribute(p, i); let d = 1; for (const [a, b, c, w] of k) { const l = len3(a, b, c), q = (v.x * a + v.y * b + v.z * c) / l; if (q > w) d = Math.min(d, w / q); }
         d *= 1 + 0.07 * Math.sin(v.x * 7 + 1) * Math.sin(v.y * 6) * Math.sin(v.z * 8 + 2) + 0.03 * Math.sin(v.x * 17 + v.y * 13) * Math.sin(v.z * 19); p.setXYZ(i, v.x * d * 1.15, v.y * d, v.z * d * 0.95);
       }
       g0.computeVertexNormals();
       const geo = new T.InstancedBufferGeometry(); geo.setAttribute('position', p); geo.setAttribute('normal', g0.attributes.normal); geo.setIndex(g0.index);
       const pos = new T.InstancedBufferAttribute(new Float32Array(500 * 4), 4), rot = new T.InstancedBufferAttribute(new Float32Array(500), 1); geo.setAttribute('iPos', pos); geo.setAttribute('iRot', rot); geo.instanceCount = 0;
-      const m = new T.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = 13; view.cast(m, dep, det === 1); view.scene.add(m); this.rock.push({ geo, pos });
+      const m = new T.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = 13; view.cast(m, dep, det === 3); view.scene.add(m); this.rock.push({ geo, pos });
     }
     // ferns and bushes: three crossed cards each
     const p: number[] = [], u: number[] = [], ix: number[] = [];
     for (let k = 0; k < 4; k++) { const a = (k / 4) * Math.PI * 2, o = p.length / 3, c = Math.cos(a), s = Math.sin(a); for (const [x, y] of [[-0.5, 0], [0.5, 0], [0.5, 1], [-0.5, 1]]) { p.push(c * x + s * y * 0.55, y * 0.72 - y * y * 0.1, -s * x + c * y * 0.55); u.push(0.505 + (x + 0.5) * 0.49, 0.995 - y * 0.49); } ix.push(o, o + 1, o + 2, o, o + 2, o + 3); }
     const geo = new T.InstancedBufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(p, 3)); geo.setAttribute('uv', new T.Float32BufferAttribute(u, 2)); geo.setIndex(ix);
     const pos = new T.InstancedBufferAttribute(new Float32Array(420 * 4), 4), rot = new T.InstancedBufferAttribute(new Float32Array(420), 1); geo.setAttribute('iPos', pos); geo.setAttribute('iRot', rot); geo.instanceCount = 0;
-    const a2c = view.spec.samples > 0;
-    const fm = new T.Mesh(geo, material({ side: T.DoubleSide, alphaToCoverage: a2c, defines: a2c ? { A2C: 1 } : {}, uniforms: { uLeaf: { value: Scatter.leaf } }, vert: /* glsl */ `in vec4 iPos;in float iRot;out vec3 vP;out vec2 vUv;out float vH;void main(){float c=cos(iRot),s=sin(iRot);vec3 p=position;p.xz=mat2(c,s,-s,c)*p.xz;float d=distance(iPos.xyz,cameraPosition);p*=iPos.w*smoothstep(46.,36.,d);p.xz+=uWind.xy*sin(uTime*2.+iPos.x+p.x*2.)*.05*position.y;vP=iPos.xyz+p;vUv=uv;vH=position.y;gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}`, frag: /* glsl */ `in vec3 vP;in vec2 vUv;in float vH;uniform sampler2D uLeaf;void main(){vec4 t=texture(uLeaf,vUv);float a=t.a;
+    const fm = new T.Mesh(geo, material({ side: T.DoubleSide, cover: true, uniforms: { uLeaf: { value: Scatter.leaf } }, vert: /* glsl */ `in vec4 iPos;in float iRot;out vec3 vP;out vec2 vUv;out float vH;void main(){float c=cos(iRot),s=sin(iRot);vec3 p=position;p.xz=mat2(c,s,-s,c)*p.xz;float d=distance(iPos.xyz,cameraPosition);p*=iPos.w*smoothstep(46.,36.,d);p.xz+=uWind.xy*sin(uTime*2.+iPos.x+p.x*2.)*.05*position.y;vP=iPos.xyz+p;vUv=uv;vH=position.y;gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}`, frag: /* glsl */ `in vec3 vP;in vec2 vUv;in float vH;uniform sampler2D uLeaf;void main(){vec4 t=texture(uLeaf,vUv);float a=t.a;
       #ifdef A2C
       a=clamp((a-.4)/max(fwidth(a),.0001)+.5,0.,1.);if(a<.04)discard;
       #else
@@ -391,7 +422,7 @@ export class Scatter {
     this.last.copy(cam.position);
     const n = [0, 0], r = this.rocks, { x, y, z } = cam.position;
     for (let i = 0; i < r.length; i += 5) {
-      const d = Math.hypot(r[i] - x, r[i + 1] - y, r[i + 2] - z) / Math.max(0.7, r[i + 3]); if (d > 340) continue;
+      const d = len3(r[i] - x, r[i + 1] - y, r[i + 2] - z) / Math.max(0.7, r[i + 3]); if (d > 340) continue;
       const l = d < 38 ? 0 : 1; if (n[l] >= 500) continue;
       this.rock[l].pos.setXYZW(n[l], r[i], r[i + 1], r[i + 2], r[i + 3]); (this.rock[l].geo.attributes.iRot as T.InstancedBufferAttribute).setX(n[l]++, r[i + 4]);
     }

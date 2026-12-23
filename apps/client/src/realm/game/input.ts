@@ -5,6 +5,7 @@ export const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer:
 export class Input {
   private readonly keys = new Set<string>(); private readonly edge = new Set<string>(); private readonly lift = new Set<string>();
   dx = 0; dy = 0; wheel = 0; mx = innerWidth / 2; my = innerHeight / 2; sens = 1; invert = false; enabled = false; touch = false; stick: [number, number] = [0, 0];
+  /** The pointer is over the page. */ inside = true;
   onLockLost: () => void = () => undefined;
   private wantLock = false; private readonly off: Array<() => void> = [];
   constructor(private readonly el: HTMLElement) {
@@ -15,7 +16,7 @@ export class Input {
     on<MouseEvent>(this.el, 'mousedown', (e) => { const k = 'M' + e.button; if (this.wantLock && !document.pointerLockElement) { this.lock(); if (e.button === 0) return; } this.keys.add(k); this.edge.add(k); });
     on<MouseEvent>(window, 'mouseup', (e) => { const k = 'M' + e.button; if (this.keys.delete(k)) this.lift.add(k); });
     on<WheelEvent>(this.el, 'wheel', (e) => { this.wheel += Math.sign(e.deltaY); e.preventDefault(); }, { passive: false });
-    on(this.el, 'contextmenu', (e) => e.preventDefault()); on(window, 'blur', () => this.clear());
+    on(this.el, 'contextmenu', (e) => e.preventDefault()); on(window, 'blur', () => this.clear()); on(document.documentElement, 'mouseleave', () => (this.inside = false)); on(document.documentElement, 'mouseenter', () => (this.inside = true));
     on(document, 'pointerlockchange', () => { if (!document.pointerLockElement && this.wantLock) this.onLockLost(); });
     // look by dragging on the right half of a touch screen
     let id = -1, lx = 0, ly = 0; on<TouchEvent>(this.el, 'touchstart', (e) => { this.touch = true; for (const t of e.changedTouches) if (id < 0 && t.clientX > innerWidth * 0.4) { id = t.identifier; lx = t.clientX; ly = t.clientY; } }, { passive: true });
@@ -33,7 +34,9 @@ export class Input {
   raw(c: string) { return this.edge.has(c); }
   has(c: string) { return this.keys.has(c); }
   press(c: string) { this.keys.add(c); this.edge.add(c); } drop(c: string) { this.keys.delete(c); this.lift.add(c); }
-  axis(): [number, number] { if (!this.enabled) return [0, 0]; const x = +(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - +(this.keys.has('KeyA') || this.keys.has('ArrowLeft')) + this.stick[0], y = +(this.keys.has('KeyW') || this.keys.has('ArrowUp')) - +(this.keys.has('KeyS') || this.keys.has('ArrowDown')) + this.stick[1], l = Math.hypot(x, y); return l > 1 ? [x / l, y / l] : [x, y]; }
+  private readonly lean: [number, number] = [0, 0];
+  /** Right and forward, up to 1. The pair is reused: take the numbers, not the array. */
+  axis(): [number, number] { const o = this.lean; o[0] = o[1] = 0; if (!this.enabled) return o; const x = +(this.keys.has('KeyD') || this.keys.has('ArrowRight')) - +(this.keys.has('KeyA') || this.keys.has('ArrowLeft')) + this.stick[0], y = +(this.keys.has('KeyW') || this.keys.has('ArrowUp')) - +(this.keys.has('KeyS') || this.keys.has('ArrowDown')) + this.stick[1], l = Math.max(1, Math.hypot(x, y)); o[0] = x / l; o[1] = y / l; return o; }
   flush() { this.eaten.clear(); this.edge.clear(); this.lift.clear(); this.dx = this.dy = this.wheel = 0; }
   clear() { this.keys.clear(); this.edge.clear(); this.stick = [0, 0]; }
   dispose() { this.release(); this.off.forEach((f) => f()); }

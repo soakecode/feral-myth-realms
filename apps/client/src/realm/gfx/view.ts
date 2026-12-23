@@ -1,23 +1,53 @@
 import * as T from 'three';
-import { U } from './glsl.js';
+import { tune, U } from './glsl.js';
+import * as post from './post.js';
 
-export type Tier = 'low' | 'medium' | 'high';
-export interface TierSpec { samples: number; shadow: number; minScale: number; maxScale: number; maxLines: number; grass: number; treeNear: number; treeMid: number; bloom: number; rays: boolean }
+export type Tier = 'low' | 'medium' | 'high' | 'ultra';
+export interface TierSpec {
+  samples: number; shadow: number; minScale: number; maxScale: number; maxLines: number; grass: number; treeNear: number; treeMid: number; bloom: number;
+  /** Frames between two drawings of the near shadow cascade. */
+  every: number;
+  /** Occlusion: slices and steps per slice. 0 leaves it out. */
+  ao: [number, number];
+  /** Steps of light through the air. */
+  air: number;
+  /** Steps of a ray reflected on water. */
+  mirror: number;
+  /** Lens blur: 0 never, 1 in staged moments, 2 always. */
+  dof: number;
+  taps: number;
+  /** Steps into the relief of masonry. */
+  relief: number;
+  /** Specks in the air. */
+  motes: number;
+  /** Four bytes per pixel instead of eight. */
+  slim: boolean;
+}
 export const TIERS: Record<Tier, TierSpec> = {
-  low: { samples: 0, shadow: 768, minScale: 0.5, maxScale: 0.85, maxLines: 720, grass: 0.45, treeNear: 26, treeMid: 80, bloom: 4, rays: false },
-  medium: { samples: 2, shadow: 1024, minScale: 0.55, maxScale: 1, maxLines: 800, grass: 0.75, treeNear: 36, treeMid: 110, bloom: 5, rays: true },
-  high: { samples: 4, shadow: 2048, minScale: 0.7, maxScale: 1, maxLines: 1440, grass: 1, treeNear: 62, treeMid: 170, bloom: 6, rays: true },
+  low: { samples: 0, shadow: 768, minScale: 0.5, maxScale: 0.85, maxLines: 720, grass: 0.45, treeNear: 26, treeMid: 80, bloom: 4, every: 2, ao: [0, 0], air: 0, mirror: 0, dof: 0, taps: 4, relief: 0, motes: 120, slim: true },
+  medium: { samples: 2, shadow: 1024, minScale: 0.55, maxScale: 1, maxLines: 800, grass: 0.75, treeNear: 36, treeMid: 110, bloom: 5, every: 2, ao: [1, 4], air: 10, mirror: 16, dof: 1, taps: 4, relief: 0, motes: 260, slim: true },
+  high: { samples: 4, shadow: 2048, minScale: 0.7, maxScale: 1, maxLines: 1440, grass: 1, treeNear: 62, treeMid: 170, bloom: 6, every: 1, ao: [2, 4], air: 20, mirror: 20, dof: 2, taps: 8, relief: 10, motes: 480, slim: false },
+  ultra: { samples: 4, shadow: 3072, minScale: 0.75, maxScale: 1, maxLines: 2160, grass: 1.2, treeNear: 84, treeMid: 220, bloom: 7, every: 1, ao: [3, 5], air: 32, mirror: 32, dof: 2, taps: 12, relief: 18, motes: 760, slim: false },
 };
+/** From lightest to heaviest. */
+export const LADDER: Tier[] = ['low', 'medium', 'high', 'ultra'];
 
-const FSQ = 'precision highp float;out vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
-const pass = (frag: string, uniforms: Record<string, T.IUniform>, extra: T.ShaderMaterialParameters = {}) =>
-  new T.ShaderMaterial({ glslVersion: T.GLSL3, vertexShader: FSQ, fragmentShader: 'precision highp float;in vec2 vUv;layout(location=0) out vec4 o;\n' + frag, uniforms, depthTest: false, depthWrite: false, ...extra });
+const HALF = { type: T.HalfFloatType, minFilter: T.LinearFilter, magFilter: T.LinearFilter, depthBuffer: false } as const;
+const SLIM = { format: T.RGBFormat, type: T.UnsignedInt101111Type, minFilter: T.LinearFilter, magFilter: T.LinearFilter, depthBuffer: false } as const;
+/** A square of shadow around the hero: `kept` holds the wood alone, seen from `cam`, and `rt` adds everything that moves. */
+interface Cascade {
+  rt: T.WebGLRenderTarget; kept: T.WebGLRenderTarget; cam: T.OrthographicCamera; ahead: T.OrthographicCamera; mat: T.Matrix4;
+  /** Half the side, and how far the hero may stray from the middle, in metres. */ half: number; slack: number;
+  age: number; at: T.Vector3; next: T.Vector3; sun: T.Vector3; still: T.Mesh[];
+}
 
 export class View {
   readonly gl: T.WebGLRenderer;
   readonly scene = new T.Scene();
   readonly camera = new T.PerspectiveCamera(62, 1, 0.2, 5200);
   readonly grade = { exposure: 1, hurt: 0, focus: 0, fade: 0, saturation: 1, warmth: 0 };
+  /** Metres to the plane in focus and how fast things blur in front of it and behind it. */
+  readonly lens = { focus: 12, near: 0, far: 0 };
   spec: TierSpec;
   scale = 1;
   frameMs = 16;
@@ -25,19 +55,31 @@ export class View {
   tris = 0;
   private hdr!: T.WebGLRenderTarget;
   private chain: T.WebGLRenderTarget[] = [];
-  private rays!: T.WebGLRenderTarget;
+  private lin: T.WebGLRenderTarget | null = null;
+  private ao: T.WebGLRenderTarget[] = [];
+  private air: T.WebGLRenderTarget[] = [];
+  private blur: T.WebGLRenderTarget[] = [];
+  private past: T.WebGLRenderTarget | null = null;
   private readonly fsScene = new T.Scene();
   private readonly fsCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly fsQuad = new T.Mesh(new T.PlaneGeometry(2, 2));
-  private readonly down; private readonly up; private readonly ray; private readonly final;
-  private readonly sh: Array<{ rt: T.WebGLRenderTarget; cam: T.OrthographicCamera; half: number; age: number; at: T.Vector3 }> = [];
-  private readonly casters = new Set<T.Mesh>();
+  private readonly p = {
+    lin: post.linearDepth(), ao: post.occlusion(), aoBlur: post.occlusionBlur(), air: post.airlight(), airBlur: post.airBlur(), prep: post.lensPrepare(), gather: post.lensGather(),
+    down: post.glowDown(), up: post.glowUp(), copy: post.copy(), finish: post.finish(), sun: post.sunReach(),
+  };
+  private readonly sh: Cascade[] = [];
+  private readonly casters: T.Mesh[] = [];
+  private readonly worn: T.Material[] = [];
+  private readonly hidden: T.Mesh[] = [];
   private readonly visRT: T.WebGLRenderTarget;
-  private readonly visMat: T.ShaderMaterial;
   private readonly visSun = new T.Vector3();
   private readonly tmp = new T.Vector3();
+  private readonly inv = new T.Matrix4();
   private cssW = 1; private cssH = 1; private acc = 0; private frames = 0; private settle = 0;
+  /** How far the eye has opened to a dark place. */ iris = 1;
   shadowsDirty = true;
+  /** Map being drawn, the cascade it is for (-1: none) and how much of its wood is in. */
+  private spare: T.WebGLRenderTarget; private making = -1; private part = 0;
   /** One-off bakes whose shaders `warm` should also get ready. */
   readonly later: Array<[T.Scene, T.Camera]> = [];
 
@@ -53,54 +95,16 @@ export class View {
     this.camera.rotation.order = 'YXZ';
     this.fsQuad.frustumCulled = false;
     this.fsScene.add(this.fsQuad);
-    const t = () => ({ value: null as T.Texture | null });
-    this.down = pass(`uniform sampler2D uT;uniform vec2 uP;uniform float uFirst;
-      vec3 g(vec2 d){vec3 c=min(texture(uT,vUv+d*uP).rgb,vec3(24.));if(uFirst>.5){float l=max(c.r,max(c.g,c.b));c*=smoothstep(.85,2.2,l);c/=1.+l*.06;}return c;}
-      void main(){o=vec4((g(vec2(-1.,-1.))+g(vec2(1.,-1.))+g(vec2(-1.,1.))+g(vec2(1.,1.)))*.25,1.);}`, { uT: t(), uP: { value: new T.Vector2() }, uFirst: { value: 0 } });
-    this.up = pass(`uniform sampler2D uT;uniform vec2 uP;uniform float uK;
-      void main(){vec3 c=texture(uT,vUv).rgb*4.;for(int i=0;i<4;i++){vec2 d=vec2(i<2?-1.:1.,(i&1)==0?-1.:1.);c+=texture(uT,vUv+d*uP).rgb*2.+texture(uT,vUv+vec2(d.x,0.)*uP*1.4).rgb*.5+texture(uT,vUv+vec2(0.,d.y)*uP*1.4).rgb*.5;}o=vec4(c/16.*uK,1.);}`,
-      { uT: t(), uP: { value: new T.Vector2() }, uK: { value: 1 } }, { blending: T.AdditiveBlending, transparent: true });
-    this.ray = pass(`uniform sampler2D uT;uniform vec2 uSun;uniform float uA;
-      void main(){vec2 d=(uSun-vUv)/20.*.85;vec2 p=vUv+d*fract(sin(dot(gl_FragCoord.xy,vec2(12.9,78.2)))*43758.5);float s=0.,w=1.;for(int i=0;i<20;i++){vec4 c=texture(uT,clamp(p,0.,1.));float m=(1.-c.a)*smoothstep(.5,2.6,max(c.r,c.g));s+=m*w;w*=.945;p+=d;}o=vec4(vec3(s/13.*uA),1.);}`,
-      { uT: t(), uSun: { value: new T.Vector2() }, uA: { value: 0 } });
-    this.final = pass(`uniform sampler2D uT,uB,uR;uniform vec2 uP;uniform vec3 uGlow;uniform float uExp,uHurt,uFade,uTime,uSat,uSharp,uFocusK;
-      vec3 tone(vec3 x){ // filmic curve with a soft shoulder and restrained hue shift
-        const mat3 A=mat3(.842479,.0423283,.0423756,.0784336,.878469,.0784336,.0792237,.0791661,.879142),B=mat3(1.19688,-.0528969,-.0529716,-.0980209,1.1519,-.0980434,-.0990297,-.0989612,1.15107);
-        x=A*x;x=clamp((log2(max(x,1e-7))+12.47393)/16.5,0.,1.);
-        vec3 x2=x*x,x4=x2*x2;x=15.5*x4*x2-40.14*x4*x+31.96*x4-6.868*x2*x+.4298*x2+.1191*x-.00232;
-        float l=dot(x,vec3(.2126,.7152,.0722));x=pow(max(x,0.),vec3(1.32));x=l*0.+x;l=dot(x,vec3(.2126,.7152,.0722));x=l+(x-l)*1.34;
-        x=B*x;return clamp(x,0.,1.);}
-      void main(){
-        vec2 q=vUv-.5;float v=dot(q,q);
-        vec3 c=texture(uT,vUv).rgb;
-        vec3 n=texture(uT,vUv+vec2(0.,uP.y)).rgb,s=texture(uT,vUv-vec2(0.,uP.y)).rgb,e=texture(uT,vUv+vec2(uP.x,0.)).rgb,w=texture(uT,vUv-vec2(uP.x,0.)).rgb;
-        vec3 mn=min(c,min(min(n,s),min(e,w))),mx=max(c,max(max(n,s),max(e,w)));
-        c=clamp(c+(c*4.-n-s-e-w)*uSharp,mn,mx);
-        vec3 b=texture(uB,vUv).rgb;
-        c=c+b*.085+uGlow*texture(uR,vUv).r;
-        if(uFocusK>0.){float g=dot(c,vec3(.3,.6,.1));c=mix(c,vec3(g)*vec3(.72,.86,1.1),uFocusK*smoothstep(.02,.3,v));}
-        c*=uExp*(1.-v*.95);
-        c=tone(c);
-        float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,uSat);
-        c=mix(c*vec3(.955,.99,1.05),c*vec3(1.035,1.005,.955),smoothstep(.12,.7,l));
-        c=mix(c,vec3(.32,.012,.0)*(.35+l),uHurt*smoothstep(.06,.42,v));
-        c+=(fract(sin(dot(gl_FragCoord.xy+fract(uTime)*61.,vec2(12.9898,78.233)))*43758.5453)-.5)*.018;
-        o=vec4(c*(1.-uFade),1.);}`,
-      { uT: t(), uB: t(), uR: t(), uP: { value: new T.Vector2() }, uGlow: U.uGlow, uExp: { value: 1 }, uHurt: { value: 0 }, uFade: { value: 0 }, uTime: U.uTime, uSat: { value: 1 }, uSharp: { value: 0.12 }, uFocusK: { value: 0 } });
-
-    for (const [i, half] of [[0, 30], [1, 122]] as const) {
-      const cam = new T.OrthographicCamera(-half, half, half, -half, 1, 900);
-      cam.layers.set(1);
-      this.sh.push({ rt: this.shadowTarget(), cam, half, age: 99, at: new T.Vector3(1e9, 0, 0) });
-      (i ? U.uShadow1 : U.uShadow0).value = this.sh[i].rt.depthTexture;
+    this.p.air.uniforms.uCam.value = this.camera.matrixWorld;
+    this.spare = this.shadowTarget();
+    for (const [half, slack, mat] of [[32, 2.6, U.uShadowM0.value], [126, 8, U.uShadowM1.value]] as const) {
+      const cam = () => { const c = new T.OrthographicCamera(-half, half, half, -half, 1, 900); c.layers.set(1); return c; };
+      this.sh.push({ rt: this.shadowTarget(), kept: this.shadowTarget(), cam: cam(), ahead: cam(), mat, half, slack, age: 99, at: new T.Vector3(1e9, 0, 0), next: new T.Vector3(), sun: new T.Vector3(), still: [] });
     }
+    this.bind();
     this.visRT = new T.WebGLRenderTarget(512, 512, { depthBuffer: false, format: T.RedFormat, type: T.UnsignedByteType, minFilter: T.LinearFilter, magFilter: T.LinearFilter });
-    this.visMat = pass(`precision highp sampler2D;uniform sampler2D uHeight;uniform vec3 uSunDir;
-      float H(vec2 u){return texelFetch(uHeight,clamp(ivec2(u*2048.),ivec2(0),ivec2(2047)),0).r;}
-      void main(){float h=max(H(vUv),0.)+2.5,r=1.;vec2 d=normalize(uSunDir.xz+1e-5);float g=uSunDir.y/max(length(uSunDir.xz),.05),s=9.;
-        for(int i=0;i<42;i++){float y=h+g*s;if(y>420.)break;float k=(y-H(vUv+d*s/3072.))/(s*.045+1.);r=min(r,k*.5+.5);if(r<=0.)break;s*=1.115;s+=5.;}
-        o=vec4(clamp(r,0.,1.));}`, { uHeight: U.uHeight, uSunDir: U.uSunDir });
     U.uSunVis.value = this.visRT.texture;
+    this.apply();
     this.targets();
   }
 
@@ -110,23 +114,24 @@ export class View {
     d.compareFunction = T.LessEqualCompare;
     d.minFilter = d.magFilter = T.LinearFilter;
     rt.depthTexture = d;
+    this.gl.initRenderTarget(rt);
     return rt;
   }
+  private bind() { U.uShadow0.value = this.sh[0].rt.depthTexture; U.uShadow1.value = this.sh[1].rt.depthTexture; }
+  private drop(rt: T.WebGLRenderTarget) { rt.depthTexture?.dispose(); rt.dispose(); }
 
   setTier(tier: Tier) {
     if (tier === this.tier) return;
     this.tier = tier;
     this.spec = TIERS[tier];
-    this.sh.forEach((s, i) => {
-      s.rt.depthTexture?.dispose();
-      s.rt.dispose();
-      s.rt = this.shadowTarget();
-      s.age = 99;
-      (i ? U.uShadow1 : U.uShadow0).value = s.rt.depthTexture;
-    });
+    this.drop(this.spare); this.spare = this.shadowTarget();
+    for (const s of this.sh) { this.drop(s.rt); this.drop(s.kept); s.rt = this.shadowTarget(); s.kept = this.shadowTarget(); }
+    this.bind(); this.shadowsDirty = true;
     this.scale = Math.min(this.scale, this.spec.maxScale);
+    this.apply();
     this.resize(this.cssW, this.cssH);
   }
+  private apply() { const S = this.spec; U.uTexel.value.set(96 / S.shadow, 378 / S.shadow).clampScalar(0.03, 0.42); tune({ TAPS: S.taps, MIRROR: S.mirror, RELIEF: S.relief }, S.samples > 0); }
 
   resize(w: number, h: number) {
     this.cssW = Math.max(1, w);
@@ -137,17 +142,33 @@ export class View {
     this.targets();
   }
 
-  private targets() {
-    const dpr = Math.min(devicePixelRatio, 1.5), lines = Math.min(this.cssH * dpr, this.spec.maxLines) * this.scale;
-    const h = Math.max(240, Math.round(lines / 4) * 4), w = Math.max(320, Math.round((h * this.cssW) / this.cssH / 4) * 4);
+  private free() {
+    this.hdr?.depthTexture?.dispose();
     this.hdr?.dispose();
-    this.chain.forEach((c) => c.dispose());
-    this.rays?.dispose();
-    const hf = { type: T.HalfFloatType, minFilter: T.LinearFilter, magFilter: T.LinearFilter } as const;
-    this.hdr = new T.WebGLRenderTarget(w, h, { ...hf, samples: this.spec.samples, depthBuffer: true });
-    this.chain = [];
-    for (let i = 1; i <= this.spec.bloom; i++) this.chain.push(new T.WebGLRenderTarget(Math.max(2, w >> i), Math.max(2, h >> i), { ...hf, depthBuffer: false }));
-    this.rays = new T.WebGLRenderTarget(w >> 2, h >> 2, { minFilter: T.LinearFilter, magFilter: T.LinearFilter, depthBuffer: false });
+    this.lin?.dispose(); this.past?.dispose();
+    for (const l of [this.chain, this.ao, this.air, this.blur]) { for (const t of l) t.dispose(); l.length = 0; }
+    this.lin = this.past = null;
+    U.uPast.value = U.uPastZ.value = null; U.uPastOn.value = 0;
+  }
+  private targets() {
+    const dpr = Math.min(devicePixelRatio, 1.5), S = this.spec, lines = Math.min(this.cssH * dpr, S.maxLines) * this.scale;
+    const h = Math.max(240, Math.round(lines / 4) * 4), w = Math.max(320, Math.round((h * this.cssW) / this.cssH / 4) * 4), W = w >> 1, H = h >> 1;
+    this.free();
+    this.hdr = new T.WebGLRenderTarget(w, h, { ...(S.slim ? SLIM : HALF), samples: S.samples, depthBuffer: true });
+    for (let i = 1; i <= S.bloom; i++) this.chain.push(new T.WebGLRenderTarget(Math.max(2, w >> i), Math.max(2, h >> i), SLIM));
+    const F = this.p.finish.uniforms;
+    F.uP.value.set(1 / w, 1 / h);
+    if (!S.ao[0] && !S.air && !S.mirror && !S.dof) return;
+    this.hdr.depthTexture = new T.DepthTexture(w, h, T.UnsignedIntType);
+    this.lin = new T.WebGLRenderTarget(W, H, { format: T.RedFormat, type: T.FloatType, minFilter: T.NearestFilter, magFilter: T.NearestFilter, depthBuffer: false });
+    U.uPastZ.value = this.lin.texture;
+    if (S.ao[0]) for (let i = 0; i < 2; i++) this.ao.push(new T.WebGLRenderTarget(W, H, { ...HALF, format: T.RGFormat, minFilter: T.NearestFilter, magFilter: T.NearestFilter }));
+    if (S.air) for (let i = 0; i < 2; i++) this.air.push(new T.WebGLRenderTarget(W >> 1, H >> 1, { ...HALF, minFilter: T.NearestFilter, magFilter: T.NearestFilter }));
+    if (S.mirror) { this.past = new T.WebGLRenderTarget(W, H, SLIM); U.uPast.value = this.past.texture; }
+    this.p.ao.uniforms.uRes.value.set(W, H);
+    this.p.gather.uniforms.uP.value.set(1 / W, 1 / H);
+    this.p.gather.uniforms.uMax.value = Math.max(4, H * 0.018);
+    F.uAs.value.set(W, H); F.uVs.value.set(W >> 1, H >> 1);
   }
 
   get internal(): [number, number] { return [this.hdr.width, this.hdr.height]; }
@@ -157,13 +178,15 @@ export class View {
     mesh.layers.enable(1);
     mesh.userData.depth = depth;
     mesh.userData.onlyFar = onlyFar;
-    this.casters.add(mesh);
+    if (!this.casters.includes(mesh)) this.casters.push(mesh);
   }
-  uncast(mesh: T.Mesh) { this.casters.delete(mesh); }
+  /** Shadow of things that never move, near the hero or around: drawn now and then, and kept. */
+  root(mesh: T.Mesh, far: boolean) { mesh.frustumCulled = false; mesh.layers.set(1); this.sh[far ? 1 : 0].still.push(mesh); }
+  uncast(mesh: T.Mesh) { const i = this.casters.indexOf(mesh); if (i >= 0) this.casters.splice(i, 1); }
   /** Whatever `f` adds to the scene is also drawn in the Umbral. */
   both<R>(f: () => R): R { const n = this.scene.children.length, r = f(); for (const o of this.scene.children.slice(n)) o.layers.enable(2); return r; }
   /** Switches between the island and the Umbral: the camera only sees one of them. */
-  set beyond(on: boolean) { this.camera.layers.set(on ? 2 : 0); this.shadowsDirty = true; }
+  set beyond(on: boolean) { this.camera.layers.set(on ? 2 : 0); this.shadowsDirty = true; U.uPastOn.value = 0; }
   get beyond() { return this.camera.layers.mask === 4; }
 
   private fs(mat: T.ShaderMaterial, to: T.WebGLRenderTarget | null) {
@@ -174,105 +197,162 @@ export class View {
 
   /** Compiles every shader side by side in the driver, leaving the page free; resolves once they can be drawn with. */
   async warm() {
-    const gl = this.gl, mats = new Set<T.Material>(), add = (s: T.Scene, c: T.Camera) => (gl.compile(s, c) as unknown as Set<T.Material>).forEach((m) => mats.add(m));
+    const gl = this.gl, S = this.spec, P = this.p, mats = new Set<T.Material>(), add = (s: T.Scene, c: T.Camera) => (gl.compile(s, c) as unknown as Set<T.Material>).forEach((m) => mats.add(m));
     add(this.scene, this.camera);
-    const kept = [...this.casters].map((c) => { const m = c.material; c.material = c.userData.depth as T.Material; return m; });
-    add(this.scene, this.camera); let i = 0; for (const c of this.casters) c.material = kept[i++];
-    for (const m of [this.visMat, this.down, this.up, this.ray, this.final]) { this.fsQuad.material = m; add(this.fsScene, this.fsCam); }
+    const kept = this.casters.map((c) => { const m = c.material; c.material = c.userData.depth as T.Material; return m; });
+    add(this.scene, this.camera); this.casters.forEach((c, i) => (c.material = kept[i]));
+    for (const s of this.sh) for (const m of s.still) add(m as unknown as T.Scene, s.cam);
+    const passes = [P.sun, P.down, P.up, P.finish]; if (this.lin) passes.push(P.lin); if (S.ao[0]) passes.push(P.ao, P.aoBlur); if (S.air) passes.push(P.air, P.airBlur); if (S.dof) passes.push(P.prep, P.gather); if (S.mirror) passes.push(P.copy);
+    for (const m of passes) { this.fsQuad.material = m; add(this.fsScene, this.fsCam); }
     for (const [s, c] of this.later) add(s, c);
     const ready = (m: T.Material) => (gl.properties.get(m) as { currentProgram?: { isReady(): boolean } }).currentProgram?.isReady() ?? true;
     for (const t = performance.now(); performance.now() - t < 30000;) { for (const m of mats) if (ready(m)) mats.delete(m); if (!mats.size) return; await new Promise((r) => setTimeout(r, 16)); }
   }
 
-  private shadows() {
-    if (this.visSun.distanceTo(U.uSunDir.value) > 0.012) {
-      this.visSun.copy(U.uSunDir.value);
-      this.fs(this.visMat, this.visRT);
+  /** Points a cascade's camera at the focus, on whole texels so edges do not crawl. */
+  private aim(s: Cascade, f: T.Vector3, sun: T.Vector3) {
+    const cam = s.ahead, texel = (s.half * 2) / s.rt.width;
+    cam.position.copy(f).addScaledVector(sun, 420);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(f);
+    cam.updateMatrixWorld();
+    this.tmp.copy(cam.position).applyMatrix4(cam.matrixWorldInverse.copy(cam.matrixWorld).setPosition(0, 0, 0).invert());
+    cam.translateX(Math.round(this.tmp.x / texel) * texel - this.tmp.x); cam.translateY(Math.round(this.tmp.y / texel) * texel - this.tmp.y);
+    cam.updateMatrixWorld();
+    s.next.copy(f); s.sun.copy(sun);
+  }
+
+  /**
+   * The wood stands still, so its shadow is kept and only drawn again once the hero has moved on or the sun has turned,
+   * a kind of tree at a time into a spare map that takes the place of the old one when it is whole.
+   */
+  private woods(f: T.Vector3, sun: T.Vector3) {
+    const S = this.sh, all = this.shadowsDirty;
+    for (let i = 0; i < 2; i++) {
+      const s = S[i], d = s.at.distanceTo(f), jump = all || d > s.slack * 4;
+      if (!jump && (this.making >= 0 || (d < s.slack && s.sun.distanceToSquared(sun) < 6e-5))) continue;
+      this.aim(s, f, sun);
+      this.making = i; this.part = 0;
+      this.gl.setRenderTarget(this.spare); this.gl.clear(true, true, false);
+      if (jump) this.plant(s, 99);
     }
-    const f = U.uFocus.value, mats: T.Material[] = [];
+    if (this.making < 0) return;
+    // a little each frame, faster when the hero is about to run off the near map
+    const late = S[0].at.distanceTo(f) / S[0].slack;
+    this.plant(S[this.making], this.making ? (late > 1 ? 3 : 1) : late > 1.6 ? 2 : 1);
+  }
+  private plant(s: Cascade, parts: number) {
+    this.gl.setRenderTarget(this.spare);
+    for (; parts > 0 && this.part < s.still.length; this.part++) {
+      const m = s.still[this.part]; if (!m.visible) continue;
+      this.gl.render(m, s.ahead); parts--;
+    }
+    if (this.part < s.still.length) return;
+    const old = s.kept, cam = s.cam; s.kept = this.spare; this.spare = old; s.cam = s.ahead; s.ahead = cam;
+    s.at.copy(s.next); s.age = 99; this.making = -1;
+    s.mat.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(s.cam.projectionMatrix).multiply(s.cam.matrixWorldInverse);
+  }
+
+  private shadows() {
+    const sun = U.uSunDir.value, f = U.uFocus.value, cast = this.casters, worn = this.worn;
+    if (this.visSun.distanceTo(sun) > 0.012) {
+      this.visSun.copy(sun);
+      this.fs(this.p.sun, this.visRT);
+    }
+    this.woods(f, sun);
     let swapped = false;
-    this.sh.forEach((s, i) => {
-      s.age++;
-      const far = i === 1, moved = s.at.distanceTo(f);
-      if (far ? s.age < 14 && moved < 7 : s.age < (this.tier === 'high' ? 1 : 2) && !this.shadowsDirty) return;
+    for (let i = 0; i < 2; i++) {
+      const s = this.sh[i], far = i === 1;
+      if (++s.age < (far ? 14 : this.spec.every)) continue;
       s.age = 0;
-      s.at.copy(f);
-      const cam = s.cam, texel = (s.half * 2) / s.rt.width;
-      cam.position.copy(f).addScaledVector(U.uSunDir.value, 420);
-      cam.up.set(0, 1, 0);
-      cam.lookAt(f);
-      cam.updateMatrixWorld();
-      // snap to whole texels so edges do not crawl
-      this.tmp.copy(cam.position).applyMatrix4(cam.matrixWorldInverse.copy(cam.matrixWorld).setPosition(0, 0, 0).invert());
-      const ox = this.tmp.x - Math.round(this.tmp.x / texel) * texel, oy = this.tmp.y - Math.round(this.tmp.y / texel) * texel;
-      cam.translateX(-ox); cam.translateY(-oy);
-      cam.updateMatrixWorld();
-      cam.updateProjectionMatrix();
-      const m = far ? U.uShadowM1.value : U.uShadowM0.value;
-      m.set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
       if (!swapped) {
         swapped = true;
-        for (const c of this.casters) { mats.push(c.material as T.Material); c.material = c.userData.depth; }
+        for (let k = 0; k < cast.length; k++) { worn[k] = cast[k].material as T.Material; cast[k].material = cast[k].userData.depth as T.Material; }
       }
-      const hidden: T.Mesh[] = [];
-      if (!far) for (const c of this.casters) if (c.userData.onlyFar && c.visible) { c.visible = false; hidden.push(c); }
+      if (!far) for (const c of cast) if (c.visible && c.userData.onlyFar) { c.visible = false; this.hidden.push(c); }
+      this.gl.copyTextureToTexture(s.kept.depthTexture!, s.rt.depthTexture!);
       this.gl.setRenderTarget(s.rt);
-      this.gl.clear(true, true, false);
-      this.gl.render(this.scene, cam);
-      for (const c of hidden) c.visible = true;
-    });
-    if (swapped) { let i = 0; for (const c of this.casters) c.material = mats[i++]; }
+      this.gl.render(this.scene, s.cam);
+      for (const c of this.hidden) c.visible = true;
+      this.hidden.length = 0;
+    }
+    if (swapped) for (let k = 0; k < cast.length; k++) cast[k].material = worn[k];
     this.shadowsDirty = false;
   }
 
   render(dt: number) {
-    const gl = this.gl, g = this.grade;
+    const gl = this.gl, g = this.grade, S = this.spec, P = this.p, C = this.camera;
     gl.info.reset();
-    this.camera.updateProjectionMatrix();
+    C.updateProjectionMatrix();
     this.scene.updateMatrixWorld();
     this.scene.matrixWorldAutoUpdate = false;
     if (U.uHeight.value) this.shadows();
     gl.setRenderTarget(this.hdr);
     gl.setClearColor(0x000000, 0);
     gl.clear(true, true, false);
-    gl.render(this.scene, this.camera);
+    gl.render(this.scene, C);
     this.scene.matrixWorldAutoUpdate = true;
     this.calls = gl.info.render.calls;
     this.tris = gl.info.render.triangles;
 
-    // god rays read the sky mask kept in alpha
-    const sun = this.tmp.copy(U.uSunDir.value).multiplyScalar(1000).add(this.camera.position), front = sun.clone().sub(this.camera.position).normalize().dot(this.camera.getWorldDirection(new T.Vector3()));
-    sun.project(this.camera);
-    const strength = this.spec.rays ? T.MathUtils.smoothstep(front, 0.15, 0.75) * 0.16 : 0;
-    this.ray.uniforms.uA.value = strength;
-    if (strength > 0) {
-      this.ray.uniforms.uT.value = this.hdr.texture;
-      this.ray.uniforms.uSun.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5);
-      this.fs(this.ray, this.rays);
+    const F = P.finish.uniforms, on = F.uOn.value as T.Vector4, ty = Math.tan((C.fov * Math.PI) / 360), tx = ty * C.aspect, e = C.matrixWorld.elements;
+    on.set(0, 0, 0, 0);
+    if (this.lin) {
+      P.lin.uniforms.uZ.value = F.uZ.value = this.hdr.depthTexture;
+      this.fs(P.lin, this.lin);
+      if (S.ao[0]) {
+        const u = P.ao.uniforms, b = P.aoBlur.uniforms, [A, B] = this.ao;
+        u.uL.value = this.lin.texture; u.uRay.value.set(tx, ty); u.uPx.value = A.height / (2 * ty); u.uN.value.set(S.ao[0], S.ao[1]);
+        if (this.beyond) u.uUp.value.set(0, 0, 0, 1); else u.uUp.value.set(e[1], e[5], e[9], e[13]);
+        this.fs(P.ao, A);
+        b.uT.value = A.texture; b.uD.value.set(1 / A.width, 0); this.fs(P.aoBlur, B);
+        b.uT.value = B.texture; b.uD.value.set(0, 1 / A.height); this.fs(P.aoBlur, A);
+        F.uA.value = A.texture; on.x = 1;
+      }
+      if (S.air) {
+        const u = P.air.uniforms, b = P.airBlur.uniforms, [A, B] = this.air;
+        u.uL.value = this.lin.texture; u.uRay.value.set(tx, ty); u.uN.value = S.air; u.uHaze.value = this.beyond ? 0.55 : 1;
+        this.fs(P.air, A);
+        b.uT.value = A.texture; b.uP.value.set(1 / A.width, 1 / A.height); this.fs(P.airBlur, B);
+        F.uV.value = B.texture; on.y = 1;
+      }
+      const L = this.lens;
+      if (S.dof && L.near + L.far > 0.02) {
+        if (!this.blur.length) for (let i = 0; i < 2; i++) this.blur.push(new T.WebGLRenderTarget(this.lin.width, this.lin.height, HALF));
+        const [A, B] = this.blur;
+        P.prep.uniforms.uT.value = this.hdr.texture; P.prep.uniforms.uL.value = this.lin.texture; P.prep.uniforms.uLens.value.set(L.focus, L.near, L.far); this.fs(P.prep, A);
+        P.gather.uniforms.uT.value = A.texture; this.fs(P.gather, B);
+        F.uD.value = B.texture; F.uLens.value.set(L.focus, L.near, L.far); on.z = 1;
+      }
     }
     let src: T.WebGLRenderTarget = this.hdr;
-    this.chain.forEach((c, i) => {
-      this.down.uniforms.uT.value = src.texture;
-      this.down.uniforms.uP.value.set(0.5 / c.width, 0.5 / c.height).multiplyScalar(i ? 1 : 0.75);
-      this.down.uniforms.uFirst.value = i ? 0 : 1;
-      this.fs(this.down, c);
+    for (let i = 0; i < this.chain.length; i++) {
+      const c = this.chain[i], u = P.down.uniforms;
+      u.uT.value = src.texture;
+      u.uP.value.set(0.5 / c.width, 0.5 / c.height).multiplyScalar(i ? 1 : 0.75);
+      u.uFirst.value = i ? 0 : 1;
+      this.fs(P.down, c);
       src = c;
-    });
-    for (let i = this.chain.length - 1; i > 0; i--) {
-      const s = this.chain[i];
-      this.up.uniforms.uT.value = s.texture;
-      this.up.uniforms.uP.value.set(1 / s.width, 1 / s.height);
-      this.up.uniforms.uK.value = 1.15;
-      this.fs(this.up, this.chain[i - 1]);
     }
-    const f = this.final.uniforms;
-    f.uT.value = this.hdr.texture;
-    f.uB.value = this.chain[0].texture;
-    f.uR.value = strength > 0 ? this.rays.texture : null;
-    f.uP.value.set(1 / this.hdr.width, 1 / this.hdr.height);
-    f.uExp.value = g.exposure; f.uHurt.value = g.hurt; f.uFade.value = g.fade; f.uSat.value = g.saturation; f.uFocusK.value = g.focus;
-    f.uSharp.value = this.spec.samples ? 0.16 : 0.1;
-    this.fs(this.final, null);
+    for (let i = this.chain.length - 1; i > 0; i--) {
+      const s = this.chain[i], u = P.up.uniforms;
+      u.uT.value = s.texture;
+      u.uP.value.set(1 / s.width, 1 / s.height);
+      u.uK.value = 1.15;
+      this.fs(P.up, this.chain[i - 1]);
+    }
+    F.uT.value = this.hdr.texture;
+    F.uB.value = this.chain[0].texture;
+    F.uExp.value = g.exposure * this.iris; F.uHurt.value = g.hurt; F.uFade.value = g.fade; F.uSat.value = g.saturation; F.uFocusK.value = g.focus;
+    F.uSharp.value = S.samples ? 0.16 : 0.1;
+    F.uFringe.value = S.dof ? 0.0045 + g.hurt * 0.012 : 0;
+    this.fs(P.finish, null);
+    // what this frame saw serves the next one: reflections on water and smoke that meets walls
+    if (this.lin) {
+      if (this.past) { P.copy.uniforms.uT.value = this.hdr.texture; this.fs(P.copy, this.past); }
+      U.uPastVP.value.multiplyMatrices(C.projectionMatrix, this.inv.copy(C.matrixWorld).invert());
+      U.uPastOn.value = 1;
+    }
 
     this.frameMs += (Math.min(100, dt * 1000) - this.frameMs) * 0.05;
     this.adapt(dt);
@@ -302,8 +382,8 @@ export class View {
   dispose() { this.release(); this.gl.dispose(); }
   /** Frees the targets; the renderer and its compiled shaders live on. */
   release() {
-    this.hdr.dispose(); this.rays.dispose(); this.visRT.dispose();
-    this.chain.forEach((c) => c.dispose());
-    this.sh.forEach((s) => s.rt.dispose());
+    this.free();
+    this.visRT.dispose();
+    this.drop(this.spare); for (const s of this.sh) { this.drop(s.rt); this.drop(s.kept); }
   }
 }

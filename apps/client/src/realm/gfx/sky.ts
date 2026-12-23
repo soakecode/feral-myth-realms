@@ -64,6 +64,8 @@ void main(){
   /** No sun, no moon, no stars: only the light set from outside. */
   umbral() { this.night.value = 0; this.trueSun.value.set(0, -1, 0); }
   get isNight() { return this.night.value > 0.5; }
+  /** 0 by day, 1 in full night. */
+  get dark() { return this.night.value; }
 
   update(hours: number) {
     this.hour = (this.hour + hours) % 24;

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { depthMaterial, material, U } from './glsl.js';
 import { face, LOOKS } from './faces.js';
+import { pack, type Pack } from './packs.js';
 import type { View } from './view.js';
 
 interface MeshMeta { n: number; i: number; l: number; o: [number, number, number]; s: number }
@@ -104,18 +105,19 @@ void main(){
 const FRAG = /* glsl */ `
 in vec3 vP;in vec3 vN;in vec4 vCol;flat in float vM;in float vAO;in vec3 vR;in vec3 vRN;flat in vec4 vTint;flat in vec4 vFx;
 uniform sampler2DArray uDetail;
-const vec4 K[9]=vec4[9](vec4(.92,0.,6.5,.55),vec4(.58,0.,5.5,.6),vec4(.36,.92,3.6,.5),vec4(.95,0.,5.,.9),vec4(.52,0.,7.,.4),vec4(.72,0.,4.,.6),vec4(.44,.85,7.5,.9),vec4(.86,0.,3.,.8),vec4(.4,0.,1.,0.));
+const vec4 K[12]=vec4[12](vec4(.92,0.,6.5,.55),vec4(.58,0.,5.5,.6),vec4(.36,.92,3.6,.5),vec4(.95,0.,5.,.9),vec4(.52,0.,7.,.4),vec4(.72,0.,4.,.6),vec4(.44,.85,7.5,.9),vec4(.86,0.,3.,.8),vec4(.4,0.,1.,0.),vec4(.6,0.,5.,.5),vec4(.52,0.,7.,.55),vec4(.1,0.,4.,.05));
 void main(){
-  int m=int(vM+.5);vec4 k=K[m];
+  int m=int(vM+.5);vec4 k=K[m];float ly=m<9?vM:vM-6.;
+  // ends of hair: thin out strand by strand. Dropped at the very end, so the pixels beside them still have good slopes
+  bool gone=false;  vec2 hs=vec2(atan(vR.x,vR.z)*2.6+vR.x*3.,vR.y*1.7);if(m==9&&vCol.a<.97){float q=texture(uNoise,hs*vec2(3.1,.5),-1.5).r*.6+texture(uNoise,hs*vec2(9.,1.2),-1.5).g*.4;gone=vCol.a<.12+q*.8;}
   vec3 b=abs(vRN);vec2 u=b.x>max(b.y,b.z)?vR.zy:b.y>b.z?vR.xz:vR.xy;u*=k.z;
-  vec3 d=texture(uDetail,vec3(u,vM)).rgb;
-  vec3 n=normalize(vN),dx=dFdx(vP),dy=dFdy(vP);vec2 ux=dFdx(u),uy=dFdy(u);
-  vec3 t=normalize(dx*uy.y-dy*ux.y+1e-7);vec3 bt=normalize(cross(n,t));
-  if(!gl_FrontFacing)n=-n;
+  vec3 d=texture(uDetail,vec3(u,ly)).rgb;
+  vec3 n=normalize(vN),t,bt;if(!gl_FrontFacing)n=-n;
+  tangents(n,vP,u,t,bt);t=normalize(t+1e-7);bt=normalize(bt+1e-7);
   float far=smoothstep(26.,7.,distance(vP,cameraPosition));
-  vec2 dn=(d.xy*2.-1.)*k.w*far;n=normalize(n+t*dn.x+bt*dn.y);
-  vec3 c=vCol.rgb;c*=c;c=mix(c,c*vTint.rgb,vCol.a);
-  c*=mix(1.,.62+.8*d.z,far*(m==8?0.:.8));
+  vec2 dn=(d.xy*2.-1.)*k.w*far;float close=m==10?smoothstep(6.,1.4,distance(vP,cameraPosition)):0.;if(close>0.){vec3 e=texture(uDetail,vec3(u*4.7+.3,4.)).rgb;dn+=(e.xy*2.-1.)*.42*close;d.z=mix(d.z,d.z*.6+e.z*.4,close);}n=normalize(n+t*dn.x+bt*dn.y);
+  vec3 c=vCol.rgb;c*=c;if(m<9)c=mix(c,c*vTint.rgb,vCol.a);
+  c*=mix(1.,.62+.8*d.z,far*(m==8||m==11?0.:m==10?.32:.8));float st=0.;if(m==9){st=texture(uNoise,hs*vec2(17.,1.1)).r;c*=.55+.95*st;}
   float metal=k.y,rough=clamp(k.x+(d.z-.5)*-.28*far,.18,1.);
   if(metal>.5){c*=1.18;}
   float ao=vAO*vAO*.35+vAO*.65;
@@ -123,11 +125,15 @@ void main(){
   // blood splashes gather with damage taken
   float bl=vFx.y>0.?smoothstep(1.-vFx.y*.55,1.05-vFx.y*.4,texture(uNoise,vR.xy*1.7+vR.z*1.3+vTint.a).r+.12):0.;c=mix(c,vec3(.13,.006,.004),bl*.88);rough=mix(rough,.25,bl*.6);
   vec3 V=normalize(cameraPosition-vP);float sh=shadowAt(vP,n);
-  vec3 o=light(c,n,vP,rough,metal,ao,m==0||m==3?.35:0.,sh);
+  vec3 o=light(c,n,vP,rough,metal,ao,m==0||m==3||m==9?.35:0.,sh);
+  if(m==10){float nl=dot(n,uSunDir);o+=c*vec3(1.,.3,.16)*(uSunCol*sh*exp(-pow((nl-.04)/.3,2.))*.2+uAmbient*(1.-ao)*.9);}
+  if(m==9){vec3 tn=normalize(vec3(0.,-1.,0.)+n*(n.y+(st-.5)*.5)+1e-4),hv=normalize(uSunDir+V);float th=dot(tn,hv),s1=pow(max(0.,1.-th*th),40.);o+=(c*1.6+.035)*uSunCol*sh*s1*sat(dot(n,uSunDir)*.8+.35)*ao;}
+  if(m==11){vec3 kl=normalize(V+vec3(0.,.75,0.)+cross(V,vec3(0.,1.,0.))*.45);o+=vec3(1.1,1.12,1.18)*(length(uAmbient)*.6+.35)*smoothstep(.965,.985,dot(n,kl));}
   float rim=pow(1.-sat(dot(n,V)),3.5);o+=c*(uAmbient*1.3+uSunCol*.32*sh*sat(dot(-V,uSunDir)+.35))*rim*ao;
   if(m==8)o=vCol.rgb*vCol.rgb*(3.4+vFx.w*7.+.7*sin(uTime*3.));
   o=mix(o,vec3(2.4,1.8,1.3),vFx.x*.26+vFx.x*rim*.8);
   if(vFx.w<0.){float q=texture(uNoise,vR.xy*1.1+vR.z).r+(1.-vR.y*.2)*.0,e=-vFx.w*.8+.12;if(q<e)discard;o=mix(vec3(5.,1.5,.3),o,smoothstep(e,e+.05,q));}
+  if(gone)discard;o=o.x+o.y+o.z<1e4?min(o,vec3(30.)):c*uAmbient;
   outColor=vec4(applyFog(o,vP),1.);
 }`;
 
@@ -136,7 +142,7 @@ export class CastRenderer {
   readonly bones = new Float32Array(ROWS * WIDTH * 4);
   private readonly tex: T.DataTexture;
   private readonly free: number[] = [];
-  private readonly draw: Record<string, { mesh: T.Mesh; rows: T.InstancedBufferAttribute; n: number }> = {};
+  private readonly draw: Record<string, { mesh: T.Mesh; rows: T.InstancedBufferAttribute; n: number }> = {}; private readonly drawn: { mesh: T.Mesh; rows: T.InstancedBufferAttribute; n: number }[] = [];
   private used = 0; private readonly ub: { value: T.Texture };
 
   constructor(private readonly view: View, readonly data: CastData) {
@@ -154,7 +160,7 @@ export class CastRenderer {
       const mesh = new T.Mesh(g, material({ vert: VERT, frag: FRAG, uniforms: uni, side: name === 'cape' || name === 'wizardHat' ? T.DoubleSide : T.FrontSide }));
       mesh.frustumCulled = false; mesh.renderOrder = 2; mesh.visible = false;
       this.view.both(() => { this.view.cast(mesh, depthMaterial({ vert: VERT, uniforms: uni })); this.view.scene.add(mesh); });
-      this.draw[name + lod] = { mesh, rows, n: 0 };
+      this.drawn.push((this.draw[name + lod] = { mesh, rows, n: 0 }));
     }
   }
   /** A lighter build cut from the same mesh, for people who do not fight: `soldier~`. */
@@ -181,9 +187,9 @@ export class CastRenderer {
   head(who: string) { const k = `@${who}`; if (this.draw[k + 'full']) return false; const p = (this.data.parts[k] = face(LOOKS[who])); this.add(k, p); return true; }
   /** One more head ready; false when there are none left. */
   idle() { return Object.keys(LOOKS).some((k) => this.head(k)); }
-  begin() { for (const d of Object.values(this.draw)) d.n = 0; }
+  begin() { for (let i = 0; i < this.drawn.length; i++) this.drawn[i].n = 0; }
   push(part: string, row: number, low: boolean) {
-    if (part.startsWith('@')) this.head(part.slice(1)); else if (part.endsWith('~') && !this.draw[part + 'full']) this.lean(part); const d = this.draw[part + (low ? 'low' : 'full')];
+    if (part.startsWith('@')) this.head(part.slice(1)); else if (part.startsWith('+')) { if (!this.draw[part + 'full']) this.add(part, (this.data.parts[part] = pack(part.slice(1) as Pack))); } else if (part.endsWith('~') && !this.draw[part + 'full']) this.lean(part); const d = this.draw[part + (low ? 'low' : 'full')];
     if (d.n < 96) d.rows.array[d.n++] = row;
   }
   set(row: number, slot: 0 | 1 | 2, x: number, y: number, z: number, w: number) {
@@ -191,22 +197,24 @@ export class CastRenderer {
     this.bones[o] = x; this.bones[o + 1] = y; this.bones[o + 2] = z; this.bones[o + 3] = w;
   }
   end() {
-    for (const d of Object.values(this.draw)) {
-      d.mesh.visible = d.n > 0;
+    for (let i = 0; i < this.drawn.length; i++) {
+      const d = this.drawn[i]; d.mesh.visible = d.n > 0;
       (d.mesh.geometry as T.InstancedBufferGeometry).instanceCount = d.n;
       if (d.n) d.rows.needsUpdate = true;
     }
     this.tex.needsUpdate = true;
   }
-  /** Skin matrix from a world rotation+translation and the inverse rest pose. */
-  write(row: number, bone: number, q: ArrayLike<number>, qo: number, px: number, py: number, pz: number, rq: ArrayLike<number>, rp: ArrayLike<number>, s: number) {
+  /** Skin matrices of `count` bones from `first` on: world rotations and places against the rest pose. */
+  skin(row: number, first: number, count: number, q: Float32Array, p: Float32Array, rq: ArrayLike<number>, rp: ArrayLike<number>, s: number) { for (let b = first; b < first + count; b++) this.write(row, b, q, b * 4, p, b * 3, rq, rp, s); }
+  /** Skin matrix from a world rotation and place, and the inverse rest pose. */
+  write(row: number, bone: number, q: Float32Array, qo: number, p: Float32Array, po: number, rq: ArrayLike<number>, rp: ArrayLike<number>, s: number) {
     // qs = q * conj(rest)
     const ax = q[qo], ay = q[qo + 1], az = q[qo + 2], aw = q[qo + 3], bx = -rq[bone * 4], by = -rq[bone * 4 + 1], bz = -rq[bone * 4 + 2], bw = rq[bone * 4 + 3];
     const x = ax * bw + aw * bx + ay * bz - az * by, y = ay * bw + aw * by + az * bx - ax * bz, z = az * bw + aw * bz + ax * by - ay * bx, w = aw * bw - ax * bx - ay * by - az * bz;
     const m0 = (1 - 2 * (y * y + z * z)) * s, m1 = 2 * (x * y - w * z) * s, m2 = 2 * (x * z + w * y) * s, m3 = 2 * (x * y + w * z) * s, m4 = (1 - 2 * (x * x + z * z)) * s, m5 = 2 * (y * z - w * x) * s, m6 = 2 * (x * z - w * y) * s, m7 = 2 * (y * z + w * x) * s, m8 = (1 - 2 * (x * x + y * y)) * s;
     const rx = rp[bone * 3], ry = rp[bone * 3 + 1], rz = rp[bone * 3 + 2], o = (row * WIDTH + bone * 3) * 4, B = this.bones;
-    B[o] = m0; B[o + 1] = m1; B[o + 2] = m2; B[o + 3] = px - (m0 * rx + m1 * ry + m2 * rz);
-    B[o + 4] = m3; B[o + 5] = m4; B[o + 6] = m5; B[o + 7] = py - (m3 * rx + m4 * ry + m5 * rz);
-    B[o + 8] = m6; B[o + 9] = m7; B[o + 10] = m8; B[o + 11] = pz - (m6 * rx + m7 * ry + m8 * rz);
+    B[o] = m0; B[o + 1] = m1; B[o + 2] = m2; B[o + 3] = p[po] - (m0 * rx + m1 * ry + m2 * rz);
+    B[o + 4] = m3; B[o + 5] = m4; B[o + 6] = m5; B[o + 7] = p[po + 1] - (m3 * rx + m4 * ry + m5 * rz);
+    B[o + 8] = m6; B[o + 9] = m7; B[o + 10] = m8; B[o + 11] = p[po + 2] - (m6 * rx + m7 * ry + m8 * rz);
   }
 }

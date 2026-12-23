@@ -19,7 +19,24 @@ const knock = (s: S, t: number, at: number, f: number, rate: number, k: number) 
 // chords and bells used by the story cues
 const GIFT = chime([440, 554, 659, 880], 0.11, 0.42), MEMORY = chime([784, 932, 1175, 1397], 0.19, 0.55);
 
+/** A plucked string: a burst of noise going round a loop that forgets its highs. */
+const pluck = (base: number[]): Fn => { let b = new Float32Array(1), p = 0, w = 0; return (t, i, s) => { if (i === 0) { b = new Float32Array(Math.round(s.sr / base[s.v] - 0.5)); p = 0; w = 0; let l = 0; for (let k = 0; k < b.length; k++) { l += (Math.random() * 2 - 1 - l) * 0.55; b[k] = l - (k > b.length * 0.18 ? 0 : l * 0.5); } } const y = b[p], q = (p + 1) % b.length; b[p] = (y * 0.52 + b[q] * 0.48) * 0.9968; p = q; w += (y - w) * 0.4; return w * 0.8 + s.bp(y, 210, 2.5) * 0.35 + s.bp(y, 480, 3, 1) * 0.2 + s.hp(s.n(), 1800) * E(-t * 260) * 0.05; }; };
+
 export const MORE: Record<string, [number, number, Fn]> = {
+  // ---- instruments ----
+  laud: [2.8, 3, pluck([110, 220, 440])],
+  flauta: [3.4, 2, (t, _i, s) => { const f = 440 * (s.v + 1) * (1 + 0.0055 * Math.sin(t * 32) * Math.min(1, Math.max(0, t - 0.35) * 2.5) - 0.02 * E(-t * 40)), a = Math.min(1, t / 0.07); return (s.ph(f) + 0.28 * s.ph(f * 2, 1) + 0.1 * s.ph(f * 3, 2)) * a * (0.94 + 0.06 * Math.sin(t * 32)) + s.bp(s.n(), f * 2, 4) * 0.07 * a + s.hp(s.n(), 2500) * (0.012 + 0.09 * E(-t * 45)); }],
+  cuerda: [6.5, 2, (t, _i, s) => { const f = 82.41 * (s.v + 1); let x = 0; for (let v = 0; v < 3; v++) { const d = f * (1 + (v - 1) * 0.0035 + 0.0012 * Math.sin(t * (4.1 + v) + v * 2)); for (let k = 1; k < 7; k++) x += s.ph(d * k, v * 6 + k) / k; } return s.lp(s.lp(x, 760 + 160 * Math.sin(t * 1.3)), 1500, 1); }],
+  pandero: [0.45, 3, (t, _i, s) => s.lp(s.n(), 1900) * E(-t * 60) + s.ph(205 + s.v * 14 + 80 * E(-t * 60)) * E(-t * 26) * 0.8 + s.hp(s.n(), 6000) * (0.55 + 0.45 * Math.sin(t * 190)) * E(-t * 15) * 0.4],
+  sonaja: [0.13, 4, (t, _i, s) => s.hp(s.n(), 5200) * env(t, 0.014, 0.022)],
+  // ---- work ----
+  hacha: [0.5, 5, (t, _i, s) => s.hp(s.n(), 1800) * E(-t * 170) * 0.9 + s.lp(s.n(), 1300) * E(-t * 52) * 1.2 + (s.ph(178 + s.v * 13 + 90 * E(-t * 60)) + 0.5 * s.ph(431 + s.v * 21, 1)) * E(-t * 24) * 0.9 + knock(s, t, 0.09, 2600, 45, 2) * 0.16],
+  pico: [0.7, 5, (t, _i, s) => ring(s, t, [1740 + s.v * 90, 2911, 4377, 6150], 0.12) * 0.5 + s.hp(s.n(), 2600) * E(-t * 120) + s.lp(s.n(), 900) * E(-t * 48) * 0.9 + (t < 0.1 ? 0 : s.hp(s.n(), 1400, 1) * (Math.random() < 0.05 ? 1.2 : 0) * E(-(t - 0.1) * 9))],
+  suelta: [0.7, 3, (t, _i, s) => { let x = 0; for (let k = 0; k < 4; k++) { const a = [0, 0.07, 0.16, 0.23][k] + s.r[k] * 0.02; if (t >= a) x += (s.lp(s.n(), 1200 - k * 150, k) * E(-(t - a) * 46) * 1.2 + s.ph(150 + k * 38 + s.v * 9, k) * E(-(t - a) * 34) * 0.8) * (1 - k * 0.18); } return x; }],
+  // ---- the island ----
+  gaviota: [1.5, 3, (t, _i, s) => { const len = 0.3 + s.r[0] * 0.08, k = Math.floor(t / len), q = t - k * len; if (k > 2 + (s.v % 2)) return 0; const f = (1050 + s.r[1] * 160) * (1 + 0.32 * Math.sin(Math.min(1, q / (len * 0.8)) * 3.14)), x = Math.tanh((s.ph(f) + 0.7 * s.ph(f * 2, 1) + 0.4 * s.ph(f * 3, 2)) * 1.8 + s.n() * 0.25); return s.bp(x, 2300, 1.6) * env(q, 0.03, len * 0.33); }],
+  grillo: [0.9, 4, (t, _i, s) => { const q = t % 0.052, on = t < 0.3 + s.r[0] * 0.5 && t % 0.31 < 0.2; return on ? s.ph(4300 + s.v * 170) * Math.sin(Math.min(1, q / 0.034) * 3.14) ** 2 : 0; }],
+  lumbre: [0.3, 8, (t, _i, s) => s.hp(s.n(), 1200 + s.v * 220) * E(-t * (120 + s.r[0] * 120)) + (s.r[1] > 0.5 && t > 0.05 ? s.hp(s.n(), 2400, 1) * E(-(t - 0.05) * 240) * 0.6 : 0) + s.lp(s.n(), 380) * env(t, 0.04, 0.07) * 0.45],
   // ---- guns ----
   colmillo: [0.45, 1, (t, _i, s) => s.hp(s.n(), 2200) * E(-t * 120) * 1.2 + Math.tanh(s.ph(62 + 190 * E(-t * 30), 8) * 2.5) * E(-t * 13) + s.lp(s.n(), 2600 * E(-t * 14) + 180) * E(-t * 11) * 1.1 + ring(s, t, [587, 1471, 2349], 0.09) * 0.22],
   enjambre: [0.16, 4, (t, _i, s) => s.hp(s.n(), 2800) * E(-t * 140) + s.bp(s.n(), 1500 + s.v * 130, 1.6) * E(-t * 38) * 0.8 + s.ph(110 + 260 * E(-t * 55) + s.v * 8) * E(-t * 34) * 0.8 + s.ph(2600 - t * 5000 + s.v * 90, 1) * E(-t * 42) * 0.18],

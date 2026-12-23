@@ -40,6 +40,7 @@ export const SPECS: Record<string, Spec> = {
   // the player's own
   swordsman: { id: 'swordsman', name: 'Espadachín', parts: ['soldier', 'kettleHat', 'sword', 'shield'], tint: [0.07, 0.15, 0.36], scale: 1, hp: 105, walk: 1.6, run: 5.2, poise: 22, r: 0.38, xp: 0, gold: 0, sight: 34, shield: true, swings: [cut(15, { wind: 0.2, speed: 1.1 }), cut(18, { clip: '1H_Melee_Attack_Chop', wind: 0.25, every: 2 })] },
   pikeman: { id: 'pikeman', name: 'Lancero', parts: ['soldier', 'kettleHat', 'spear'], tint: [0.07, 0.15, 0.36], scale: 1, hp: 82, walk: 1.6, run: 5.2, poise: 18, r: 0.38, xp: 0, gold: 0, sight: 34, swings: [cut(21, { clip: '2H_Melee_Attack_Stab', speed: 1.35, reach: 3, arc: 0.35, wind: 0.25 })] },
+  peasant: { id: 'peasant', name: 'Campesino', parts: ['soldier~', '@folk1'], tint: [0.42, 0.33, 0.2], scale: 0.96, hp: 55, walk: 1.6, run: 5, poise: 8, r: 0.34, xp: 0, gold: 0, sight: 18, swings: [cut(7, { wind: 0.2, speed: 1.1, lunge: 0.4 })] },
   bowman: { id: 'bowman', name: 'Arquero', parts: ['soldier', 'kettleHat', 'bow'], tint: [0.07, 0.15, 0.36], scale: 1, hp: 62, walk: 1.6, run: 5.2, poise: 10, r: 0.36, xp: 0, gold: 0, sight: 56, ranged: true, swings: [{ clip: '2H_Ranged_Shoot', speed: 1.1, reach: 52, arc: 0.2, dmg: 17, push: 1, stun: 0.2, kind: 'arrow', wind: 0.5, min: 4, upper: true }, cut(8, { clip: 'Unarmed_Melee_Attack_Kick', reach: 1.6, push: 4, max: 2, wind: 0.2 })] },
 };
 
