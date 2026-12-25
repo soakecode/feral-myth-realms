@@ -1,16 +1,25 @@
 import * as T from 'three';
 import { Beast } from '../gfx/beast.js';
-import type { Figure, Hold } from '../gfx/figure.js';
+import type { Figure } from '../gfx/figure.js';
 import { HEROES, STAT, type HeroDef, type HeroId, type Item, type PowerId, type Slot, type Spec, type StatId, type Swing } from './defs.js';
 import { Agile } from './agile.js';
 import { Rig, type Eye } from './camera.js';
 import type { Game } from './game.js';
 import { Arsenal, GUNS, type GunId } from './guns.js';
-import { angle, clamp, Unit } from './unit.js';
+import type { Perch } from '../world/rooms.js';
+import { damp, ease } from './motion.js';
+import { Stance } from './stance.js';
+import { angle, clamp, falls, Unit } from './unit.js';
 import { len } from '../world/metric.js';
 
+const FOOT = { x: 0, y: 0, z: 0 };
+
 const STEEL = new Set(['sword', 'shield', 'axe', 'axeL', 'staff', 'maul', 'spear', 'bow']);
-const VIEWS: Record<Eye, [Eye, string]> = { third: ['first', 'Vista en primera persona'], first: ['second', 'Vista en segunda persona'], second: ['third', 'Vista en tercera persona'] };
+const VIEWS: Record<Eye, string> = { third: 'Vista en tercera persona', first: 'Vista en primera persona', second: 'Vista en segunda persona' };
+const BUMP = { x: 0, z: 0 };
+/** What stays with the body for a while after a rest, a meal, a prayer or a whetstone. */
+export const BOONS = { rest: ['Descansado', { stamina: 25, haste: 8 }], fed: ['Bien comido', { hp: 25, stamina: 15 }], warm: ['Entonado', { armor: 6 }], bless: ['Bendecido', { armor: 12, crit: 4 }], hone: ['Filo repasado', { dmg: 12 }] } as const satisfies Record<string, readonly [string, Partial<Record<StatId, number>>]>;
+export type Boon = keyof typeof BOONS;
 /** The player's body and arsenal; the camera that follows it lives in the rig. */
 export class Hero extends Unit {
   readonly def: HeroDef;
@@ -20,12 +29,14 @@ export class Hero extends Unit {
   readonly cds: [number, number, number] = [0, 0, 0]; private throwT = 0;
   xp = 0; points = 0; perks: Record<string, number> = {}; gear: Partial<Record<Slot, Item>> = {}; bag: Item[] = []; potions = 3; maxPotions = 5; private drink = 0; phoenix = 0;
   mount: Beast | null = null; riding = false; private horseV = 0; private horseCall = 0; private steps = 0; private airT = 0;
-  readonly arms: Arsenal; readonly agile: Agile; readonly rig: Rig;
+  /** Seconds of a brisk turn that a blow or a leap asks for, and the rival it is meant for. */ private quick = 0; private mark: Unit | null = null; private eyeT = 0; private hang = 0; private readonly bare: string[];
+  readonly arms: Arsenal; readonly agile: Agile; readonly rig: Rig; /** Arms and hands as the hero sees them. */ readonly palms: Stance; /** Seconds left of each comfort. */ readonly boons = new Map<Boon, number>();
+  /** Where the hero sits, and how far down they are. */ seat: Perch | null = null; private sat = 0; private readonly stood = { x: 0, y: 0, z: 0, yaw: 0 }; private aside = 0; private asideTo = 0;
   readonly aim = new T.Vector3(); aimUnit: Unit | null = null; stats: Record<StatId, number>;
 
   constructor(g: Game, id: HeroId, x: number, z: number) {
     const d = HEROES[id], spec: Spec = { id: 'hero', name: d.name, parts: d.parts, tint: d.tint, scale: 1, hp: d.hp, walk: 1.8, run: 4.7, poise: 34, r: 0.36, xp: 0, gold: 0, sight: 60, swings: [] };
-    super(g, spec, 0, x, z); this.def = d; this.arms = new Arsenal(g, this); this.agile = new Agile(g, this); this.rig = new Rig(g, this); this.stamina = this.maxStamina = d.stamina; this.stats = this.tally(); this.max = this.hp = this.maxHp();
+    super(g, spec, 0, x, z); this.def = d; this.bare = d.parts.filter((p) => !STEEL.has(p)); this.arms = new Arsenal(g, this); this.agile = new Agile(g, this); this.rig = new Rig(g, this); this.palms = new Stance(g, this); this.stamina = this.maxStamina = d.stamina; this.stats = this.tally(); this.max = this.hp = this.maxHp();
   }
   get shake() { return this.rig.trauma; } set shake(v: number) { this.rig.trauma = v; }
   get kick() { return this.rig.kick; } set kick(v: number) { this.rig.kick = v; }
@@ -33,6 +44,8 @@ export class Hero extends Unit {
   /** Leaping or charging: the body is not free to do anything else. */
   get lunging() { return !!this.dash || !!this.leap; }
   get leaping() { return this.lunging; }
+  /** High in the air, about to come down on somebody. */ get aloft() { return !!this.leap; }
+  /** Seconds of drinking left. */ get sipping() { return this.drink; }
   get tilt() { return this.agile.tilt; }
   /** Looking through the long sight. */
   get scoped() { return this.arms.cur === 'ojo' && this.aiming > 0.72 && !this.riding && !this.dead; }
@@ -43,7 +56,11 @@ export class Hero extends Unit {
   /** Drops whatever was being prepared. */
   settle() { this.cancel(); this.charge = 0; this.queued = 0; this.blocking = false; this.aiming = 0; this.wishX = this.wishZ = 0; }
   has(p: PowerId) { return Object.values(this.gear).some((i) => i?.power === p); }
-  private tally() { const s = Object.fromEntries(Object.keys(STAT).map((k) => [k, 0])) as Record<StatId, number>; for (const i of Object.values(this.gear)) if (i) for (const [k, v] of Object.entries(i.stats)) s[k as StatId] += v!; return s; }
+  private tally() { const s = Object.fromEntries(Object.keys(STAT).map((k) => [k, 0])) as Record<StatId, number>; for (const i of Object.values(this.gear)) if (i) for (const [k, v] of Object.entries(i.stats)) s[k as StatId] += v!; for (const b of this.boons?.keys() ?? []) for (const [k, v] of Object.entries(BOONS[b][1])) s[k as StatId] += v; return s; }
+  /** Something good that lasts: the same one twice only lasts longer. */
+  boon(b: Boon, seconds: number) { this.boons.set(b, Math.max(seconds, this.boons.get(b) ?? 0)); this.refresh(); }
+  /** Turns the body towards something for a moment, wherever the player looks. */
+  quickTo(yaw: number) { this.aside = 0.7; this.asideTo = yaw; }
   maxHp() { return Math.round((this.g.story?.has('oso') ? 40 : 0) + this.def.hp + (this.level - 1) * 14 + this.stats.hp + (this.perks.vigor ?? 0) * 20); }
   refresh() { this.stats = this.tally(); const k = this.hp / this.max; this.max = this.maxHp(); this.hp = Math.min(this.max, this.max * k); this.maxStamina = this.def.stamina + this.stats.stamina + (this.perks.wind ?? 0) * 12; }
   damage() { return this.def.dmg * (1 + (this.level - 1) * 0.085) * (1 + this.stats.dmg / 100 + (this.perks.might ?? 0) * 0.06 + this.g.war.forges() * 0.1) * (this.cry > 0 ? 1.3 : 1) * (this.ult > 0 ? 1.6 : 1) * (this.focus > 0 ? 1.5 : 1); }
@@ -59,16 +76,26 @@ export class Hero extends Unit {
     const g = this.g; if (!this.tick(dt)) return;
     for (let i = 0; i < 3; i++) this.cds[i] = Math.max(0, this.cds[i] - dt); this.throwT -= dt; this.comboT -= dt; this.riposte -= dt; this.focus -= dt; this.cry -= dt; this.thirst -= dt; this.phoenix -= dt; this.horseCall -= dt; this.queued -= dt; this.blockT += dt; this.drink -= dt; this.dodge = Math.max(0, this.dodge - dt);
     if (this.ult > 0) { this.ult -= dt; const k = this.ult > 0 ? 1.16 : 1; if (this.fig) this.fig.scale += (k - this.fig.scale) * Math.min(1, dt * 5); if (Math.random() < dt * 26) g.fx.emit(2, this.x, this.y + 1, this.z, { v: 0.5, up: 1.4, s: 0.07, life: 0.7, c: this.glowC(), r: 0.5 }); g.fx.lamps.push({ x: this.x, y: this.y + 1.4, z: this.z, r: 9, c: this.glowC().map((v) => v * 2.6) as [number, number, number] }); if (this.ult <= 0) { this.fig!.scale = 1; } }
+    for (const [b, t] of this.boons) { if (t - dt > 0) this.boons.set(b, t - dt); else { this.boons.delete(b); this.refresh(); } }
     if ((this.rest -= dt) <= 0) this.stamina = Math.min(this.maxStamina, this.stamina + 30 * dt); if (this.drink > 0) this.hp = Math.min(this.max, this.hp + (this.max * 0.5 * dt) / 1.4);
     if (g.hud.gifts.on) for (const k of ['Digit1', 'Digit2', 'Digit3']) g.input.eat(k);
-    this.look(real);
-    if (this.dead) { this.camera(dt, real); return; }
-    if (this.rig.staging) { this.wishX = this.wishZ = 0; this.face = null; this.turn(dt, 8); this.move(dt); } else if (this.riding) { this.ride(dt); this.arms.update(dt, real); } else { this.act2(dt, real); this.walk(dt); }
+    this.look(real); this.quick -= dt; if (!this.dead) this.views(real);
+    if (this.dead) { this.camera(dt, real); this.palms.update(dt); return; }
+    if (this.rig.staging) { this.wishX = this.wishZ = 0; this.face = null; this.turn(dt, 8); this.move(dt); } else if (this.riding) { this.ride(dt); this.arms.update(dt, real); } else if (this.seat) this.repose(dt); else { this.act2(dt, real); this.walk(dt); }
     this.step(dt); this.horse(dt);
-    if (this.riding) this.sit(dt); this.camera(dt, real); this.animate(dt); this.arms.pose(dt, this.firstEye);
+    if (this.riding) this.sit(dt); this.camera(dt, real); this.animate(dt); this.arms.pose(dt, this.firstEye); this.palms.update(dt);
     g.engine.grass.press[0].set(this.x, this.z, this.riding ? 1.1 : 0.55);
   }
   glowC(): [number, number, number] { return this.def.id === 'guardian' ? [0.3, 0.6, 1.4] : this.def.id === 'berserker' ? [1.5, 0.3, 0.1] : [0.8, 0.35, 1.5]; }
+
+  // ---- a seat -----------------------------------------------------------------------------------
+  settleOn(q: Perch) { this.settle(); this.agile.reset(); this.crouching = false; this.vx = this.vz = this.kx = this.kz = 0; Object.assign(this.stood, { x: this.x, y: this.y, z: this.z, yaw: this.yaw }); q.who = this; this.seat = q; this.sat = 0; this.arms.draw(null); }
+  getUp() { const q = this.seat; if (!q) return; q.who = null; this.seat = null; this.sat = 0; const f = 0.62, x = q.x + Math.sin(q.yaw) * f, z = q.z + Math.cos(q.yaw) * f, S = this.g.solids, y = S.floor(x, z, this.y + 0.3); if (!S.blocked(x, z, 0.3, y, 1.7) && Math.abs(y - this.y) < 0.6) { this.x = x; this.z = z; this.y = y; } else { this.x = this.stood.x; this.y = this.stood.y; this.z = this.stood.z; } }
+  private repose(dt: number) {
+    const q = this.seat!, o = this.stood, I = this.g.input, [ax, ay] = I.axis(); this.sat = Math.min(1, this.sat + dt / 0.55); const k = ease(this.sat); this.wishX = this.wishZ = this.vx = this.vz = 0; this.grounded = true; this.vy = 0;
+    this.x = o.x + (q.x - o.x) * k; this.z = o.z + (q.z - o.z) * k; this.y = o.y + (q.y - 0.44 - o.y) * k; this.yaw = o.yaw + angle(q.yaw - o.yaw) * k; this.hp = Math.min(this.max, this.hp + this.max * 0.012 * dt); if (I.hit('KeyF')) this.potion();
+    if (this.kx || this.kz || this.lastHit < 0.2 || (this.sat >= 1 && (len(ax, ay) > 0.35 || I.hit('Space') || I.hit('M0') || I.hit('KeyQ')))) this.getUp();
+  }
 
   private look(real: number) {
     const I = this.g.input, aimK = this.arms.cur ? Math.tan((this.rig.fov * Math.PI) / 360) / 0.62 : 1 - this.aiming * 0.5; if (!I.enabled || this.rig.staging) return;
@@ -76,7 +103,7 @@ export class Hero extends Unit {
     const foe = this.rig.foe; if (foe) { this.camYaw = angle(this.camYaw + angle(this.yawTo(foe) - this.camYaw) * (1 - Math.exp(-9 * real))); this.camPitch += (0.08 - this.camPitch) * Math.min(1, real * 4); return; }
     this.camYaw = angle(this.camYaw - I.dx * 0.0022 * I.sens * aimK); this.camPitch = clamp(this.camPitch + I.dy * 0.0021 * I.sens * aimK * (I.invert ? -1 : 1), -1.15, 1.25);
     // light aim magnetism toward whoever sits near the reticle
-    if (this.aimUnit && this.view !== 'second' && !this.riding && (I.touch || I.pad || !this.arms.cur) && (this.aiming > 0.5 || (this.act && this.act.t < this.act.at)) && Math.abs(I.dx) + Math.abs(I.dy) < (I.pad ? 9 : 5)) { const u = this.aimUnit, o = this.rig.sight.o, a = Math.atan2(u.x - o.x, u.z - o.z); this.camYaw = angle(this.camYaw + clamp(angle(a - this.camYaw), -0.35, 0.35) * Math.min(1, real * 2.2)); }
+    if (this.aimUnit && this.view !== 'second' && !this.riding && (I.touch || I.pad) && (this.aiming > 0.5 || (this.act && this.act.t < this.act.at)) && Math.abs(I.dx) + Math.abs(I.dy) < (I.pad ? 9 : 5)) { const u = this.aimUnit, o = this.rig.sight.o, a = Math.atan2(u.x - o.x, u.z - o.z); this.camYaw = angle(this.camYaw + clamp(angle(a - this.camYaw), -0.35, 0.35) * Math.min(1, real * 2.2)); }
   }
   private wish(speed: number) { const [ax, ay] = this.axis(), s = Math.sin(this.camYaw), c = Math.cos(this.camYaw); this.wishX = (s * ay - c * ax) * speed; this.wishZ = (c * ay + s * ax) * speed; return len(ax, ay); }
 
@@ -84,17 +111,35 @@ export class Hero extends Unit {
     const g = this.g, I = g.input, [, ay] = I.axis(), moving = this.wish(1) > 0.1; let v = this.spec.run * (1 + this.stats.speed / 100) * (this.thirst > 0 ? 1.25 : 1) * (this.ult > 0 ? 1.15 : 1);
     const A = this.agile, sprint = moving && I.down('ShiftLeft') && ay > -0.3 && !this.act && !this.blocking && this.aiming < 0.3 && this.stamina > 1 && !this.crouching;
     if (sprint) { v = 7.4 * (1 + this.stats.speed / 100) * (this.thirst > 0 ? 1.2 : 1); if (!g.rift.on) { this.stamina -= 5 * dt; this.rest = Math.max(this.rest, 0.3); } }
-    v *= A.extra.speed; if (this.crouching) v = 2.1; if (this.blocking) v *= 0.45; if (this.aiming > 0.4) v *= this.arms.cur ? 0.66 : 0.5; if (this.charge > 0) v *= 0.45; if (this.act) v *= this.act.s.upper && this.def.id === 'arcanist' ? 0.62 : 0.24; if (this.whirl > 0) v = 5.2; if (A.swimming) v = sprint ? 4 : 2.7; else if (this.y < -0.35 && !g.beyond) v *= 0.6;
+    v *= A.extra.speed; if (this.crouching) v = 2.1; if (ay < -0.3 && this.led) v *= 0.7; if (this.blocking) v *= 0.45; if (this.aiming > 0.4) v *= this.arms.cur ? 0.66 : 0.5; if (this.charge > 0) v *= 0.45; if (this.act) v *= this.act.s.upper && this.def.id === 'arcanist' ? 0.62 : 0.24; if (this.whirl > 0) v = 5.2; if (A.swimming) v = sprint ? 4 : 2.7; else if (this.y < -0.35 && !g.beyond) v *= 0.6;
     if (this.dash) { const d = this.dash; d.t -= dt; this.wishX = this.wishZ = 0; this.vx = d.x * 15; this.vz = d.z * 15; for (const m of g.mobs) if (m.alive && m.side !== 0 && !d.hit.has(m) && m.distTo(this) < 1.5 + m.spec.r) { d.hit.add(m); g.hurt(m, 30 * this.damage(), this, { push: 9, stun: 1.2, heavy: true }); g.stop(0.05); } if (Math.random() < 0.6) g.fx.dust(this.x, this.y, this.z, 1, 0.3); if (d.t <= 0) { this.dash = null; this.vx *= 0.3; this.vz *= 0.3; this.fig!.stopAction(); } }
     else if (this.busy || this.dodge > 0.12) { this.wishX = this.wishZ = 0; } else this.wish(v);
     this.hurry = moving ? 10 : 13; if (this.grounded) this.airT = 0; else this.airT += dt; A.control(dt, moving, ay);
     if (I.hit('KeyQ') || I.hit('AltLeft')) this.roll();
-    const lead = this.view === 'first' || !!this.rig.foe || this.act || this.blocking || this.aiming > 0.3 || this.charge > 0 || (!!this.arms.cur && !(sprint && !I.down('M0')) && !A.wall) || (this.def.id === 'arcanist' && I.down('M0'));
-    if (this.whirl > 0) this.face = null; else if (this.act && this.act.s.aoe && this.act.s.arc > 3) this.face = null; else if (lead) this.face = this.camYaw; else if (A.wall || A.hook) this.face = Math.atan2(this.vx, this.vz); else if (moving && !this.busy) this.face = Math.atan2(this.wishX, this.wishZ); else this.face = null;
-    this.turn(dt, this.act ? 16 : lead ? 20 : 12); this.move(dt);
-    if (I.hit('KeyF')) this.potion(); if (I.hit('KeyV') && !g.works.pick) this.turnView();
+    this.aside -= dt; const lead = (this.led = this.view === 'first' || !!this.rig.foe || !!this.act || this.lunging || this.quick > 0 || this.blocking || this.aiming > 0.3 || this.charge > 0 || (!!this.arms.cur && !(sprint && !I.down('M0')) && !A.wall) || (this.def.id === 'arcanist' && I.down('M0')));
+    if (this.whirl > 0) this.face = null; else if (this.act && this.act.s.aoe && this.act.s.arc > 3) this.face = null; else if (lead) { const m = this.act || this.quick > 0 ? this.mark : null; this.face = m && m.alive && this.distTo(m) < 7 ? this.yawTo(m) : this.camYaw; } else if (this.aside > 0 && !moving) this.face = this.asideTo; else if (A.wall || A.hook) this.face = Math.atan2(this.vx, this.vz); else if (moving && !this.busy) this.face = Math.atan2(this.wishX, this.wishZ); else this.face = null;
+    if (this.firstEye && this.face === this.camYaw && !this.busy) { this.spin = angle(this.camYaw - this.yaw) / Math.max(dt, 0.004); this.yaw = this.camYaw; } // the shoulders never trail behind the eyes
+    else this.turn(dt, this.act || this.quick > 0 ? 22 : lead ? 20 : 12);
+    this.move(dt); this.jostle(dt); if (I.hit('KeyF')) this.potion();
   }
-  private turnView() { const [v, t] = VIEWS[this.view]; this.view = v; this.g.hud.toast(t); }
+  /** The body faces where the player looks, not where it walks. */ private led = false;
+  /** Shoulders take up room: people give way, and so does the hero, each by their weight. */
+  private jostle(dt: number) {
+    if (this.dodge > 0.1 || this.lunging || this.rig.staging) return; const g = this.g, p = BUMP;
+    const meet = (o: Unit) => {
+      const dx = this.x - o.x, dz = this.z - o.z, m = this.spec.r + o.spec.r, d = len(dx, dz); if (d >= m || d < 1e-3 || !o.alive || o.hidden || Math.abs(o.y - this.y) > 1.6) return; const nx = dx / d, nz = dz / d, heavy = o.side === 2 ? 0.35 : o.spec.poise / (o.spec.poise + 34), k = (m - d) * Math.min(1, dt * 14);
+      p.x = this.x + nx * k * heavy; p.z = this.z + nz * k * heavy; g.solids.push(p, this.spec.r, this.y, this.tall); this.x = p.x; this.z = p.z; p.x = o.x - nx * k * (1 - heavy); p.z = o.z - nz * k * (1 - heavy); g.solids.push(p, o.spec.r, o.y, o.tall); if (!(o as { post?: boolean }).post) { o.x = p.x; o.z = p.z; }
+      const into = -(this.vx * nx + this.vz * nz); if (into > 0) { const q = into * Math.min(1, dt * 16) * (0.35 + heavy * 0.65); this.vx += nx * q; this.vz += nz * q; }
+    };
+    for (const m of g.mobs) meet(m); if (!g.beyond) for (const f of g.war.folk) meet(f);
+  }
+  /** A tap goes between the shoulder and the eyes; held, the view passes to whoever faces the hero. */
+  private views(real: number) {
+    const I = this.g.input; if (this.g.works.pick) { this.eyeT = 0; return; } if (I.hit('KeyV')) this.eyeT = 1e-3; if (!this.eyeT) return;
+    if (I.down('KeyV')) { if ((this.eyeT += real) > 0.4) { this.eyeT = 0; this.show(this.view === 'second' ? 'third' : 'second'); } return; }
+    this.eyeT = 0; this.show(this.view === 'third' ? 'first' : 'third');
+  }
+  private show(v: Eye) { this.view = v; this.g.hud.toast(VIEWS[v]); }
   protected override move(dt: number) { this.agile.move(dt); }
   /** Feet meet the ground at `v` metres per second. */
   land(v: number) { this.landed(v); }
@@ -116,7 +161,7 @@ export class Hero extends Unit {
     const armed = this.arms.update(dt, real), lmb = I.down('M0'), rmb = I.down('M2'); this.heldT = lmb ? this.heldT + dt : 0;
     if (armed) this.queued = 0; else if (d.id === 'guardian') { const b = rmb && !this.act && this.dodge <= 0.1 && !this.dash; if (b && !this.blocking) this.blockT = 0; this.blocking = b; this.aiming *= Math.exp(-10 * dt); }
     else if (mage) this.aiming += ((rmb ? 1 : 0) - this.aiming) * Math.min(1, dt * 11);
-    else { this.aiming *= Math.exp(-10 * dt); if (I.hit('M2') && this.throwT <= 0 && !this.act && this.stamina > 8) { this.throwT = 1.1; this.spend(14); this.yaw = this.camYaw; this.swing({ clip: 'Throw', speed: 2.6, reach: 40, arc: 0.2, dmg: 34, push: 4, stun: 0.6, kind: 'bolt', upper: true }, this.damage(), [this.aim.x, this.aim.y, this.aim.z]); } }
+    else { this.aiming *= Math.exp(-10 * dt); if (I.hit('M2') && this.throwT <= 0 && !this.act && this.stamina > 8) { this.throwT = 1.1; this.spend(14); this.mark = null; this.quick = 0.2; this.swing({ clip: 'Throw', speed: 2.6, reach: 40, arc: 0.2, dmg: 34, push: 4, stun: 0.6, kind: 'bolt', upper: true }, this.damage(), [this.aim.x, this.aim.y, this.aim.z]); } }
     if (I.hit('M0') && !armed) this.queued = 0.32;
     const free = !this.act && this.dodge <= 0.14 && !this.dash && !this.leap && this.whirl <= 0;
     if (armed) this.charge = 0; else if (mage) { if (free && this.aiming > 0.6 && lmb) { this.charge = Math.min(1, this.charge + dt / 0.75); this.chargeFx(); } else if (this.charge > 0 && free) { const c = this.charge; this.charge = 0; if (c > 0.35) { this.spend(16); this.go(d.heavy, 0.55 + c * 0.75); this.kick = 1; } else this.queued = 0.2; } else if (free && (lmb || this.queued > 0)) this.light(); }
@@ -126,18 +171,17 @@ export class Hero extends Unit {
     if (this.whirl > 0) { this.whirl -= dt; this.yaw += dt * 15; if ((this.whirlHit -= dt) <= 0) { this.whirlHit = 0.24; g.audio.at('swing', this.x, this.y + 1, this.z, 0.9); g.area(this, this.x, this.y + 1, this.z, 3, 15 * this.damage(), { push: 1.5, stun: 0.25 }); } this.blade3(); if (this.whirl <= 0) { this.fig!.stopAction(); g.fx.endTrail(this); g.fx.endTrail(this.fig); } }
     if (this.leap) { const l = this.leap; l.t += dt; if (this.grounded && l.t > 0.2) { this.leap = null; this.fig!.stopAction(0.25); g.slam(this, this.x, this.z, l.r, l.dmg, { push: 9, stun: 1, heavy: true }, this.glowC()); this.shake = Math.max(this.shake, 0.9); } }
   }
-  private chargeFx() { const g = this.g, p = { x: 0, y: 0, z: 0 }; if (this.fig!.acting === '') this.fig!.play(this.def.id === 'arcanist' ? '2H_Ranged_Aiming' : '2H_Melee_Idle', 0.15); g.tip(this.fig!, 'R', this.def.id === 'arcanist' ? 1 : 0.7, p); if (Math.random() < 0.5) g.fx.emit(2, p.x, p.y, p.z, { v: 0.3, s: 0.05 + this.charge * 0.1, life: 0.25, c: this.glowC() }); if (this.charge >= 1 && Math.random() < 0.3) g.fx.emit(5, p.x, p.y, p.z, { v: 0.6, s: 0.12, life: 0.3, c: this.glowC() }); }
-  private blade3() { const f = this.fig!, a = { x: 0, y: 0, z: 0 }, b = { x: 0, y: 0, z: 0 }; this.g.tip(f, 'R', 0.2, a); this.g.tip(f, 'R', 0.75, b); this.g.fx.trail(this, a.x, a.y, a.z, b.x, b.y, b.z, [1, 0.5, 0.2]); this.g.tip(f, 'L', 0.2, a); this.g.tip(f, 'L', 0.75, b); this.g.fx.trail(f, a.x, a.y, a.z, b.x, b.y, b.z, [1, 0.5, 0.2]); }
+  private chargeFx() { const g = this.g, p = { x: 0, y: 0, z: 0 }; if (this.fig!.acting === '') this.fig!.play(this.def.id === 'arcanist' ? '2H_Ranged_Aiming' : '2H_Melee_Idle', 0.15); g.tip(this.fig!, 'R', this.def.id === 'arcanist' ? 1 : this.def.id === 'guardian' ? 0.9 : 0.46, p); if (Math.random() < 0.5) g.fx.emit(2, p.x, p.y, p.z, { v: 0.3, s: 0.05 + this.charge * 0.1, life: 0.25, c: this.glowC() }); if (this.charge >= 1 && Math.random() < 0.3) g.fx.emit(5, p.x, p.y, p.z, { v: 0.6, s: 0.12, life: 0.3, c: this.glowC() }); }
+  private blade3() { const f = this.fig!, a = { x: 0, y: 0, z: 0 }, b = { x: 0, y: 0, z: 0 }; this.g.tip(f, 'R', 0.26, a); this.g.tip(f, 'R', 0.52, b); this.g.fx.trail(this, a.x, a.y, a.z, b.x, b.y, b.z, [1, 0.5, 0.2]); this.g.tip(f, 'L', 0.26, a); this.g.tip(f, 'L', 0.52, b); this.g.fx.trail(f, a.x, a.y, a.z, b.x, b.y, b.z, [1, 0.5, 0.2]); }
   private light() { this.queued = 0; if (this.comboT <= 0) this.combo = 0; const s = this.def.combo[this.combo % 3]; this.combo++; this.comboT = 1.25; this.go(s, 1); }
   private go(s: Swing, mult: number) {
     // step toward the foe under the reticle, or the nearest one ahead
-    if (this.view !== 'first' && !s.kind) { const m = this.g.nearest(this, 4.2, this.camYaw, 1.1); if (m) this.camAssist = this.yawTo(m); else this.camAssist = null; this.yaw = this.camAssist ?? this.camYaw; } else this.yaw = this.camYaw;
+    this.mark = this.view !== 'first' && !s.kind ? this.g.nearest(this, 4.2, this.camYaw, 1.1) : null; this.quick = 0.2;
     const haste = (this.ult > 0 ? 1.2 : 1) * (this.thirst > 0 ? 1.18 : 1); this.swing(haste > 1 ? { ...s, speed: s.speed * haste } : s, mult * this.damage(), s.kind ? [this.aim.x, this.aim.y, this.aim.z] : undefined, Math.random() < this.critChance()); this.riposte > 0 && (this.act!.crit = true); this.focus = 0; this.riposte = 0;
   }
-  private camAssist: number | null = null;
   protected override canStep() { const m = this.g.nearest(this, 1.7, this.yaw, 1); return !m && this.view !== 'first'; }
   skill(i: 0 | 1 | 2) {
-    const g = this.g, d = this.def, s = d.skills[i]; if (this.cds[i] > 0 || this.busy || this.riding || this.dash || this.leap) { if (this.cds[i] > 0) g.audio.play('deny', 0.3); return; } this.cancel(); this.charge = 0; this.blocking = false; this.cds[i] = this.recharge(s.cd); this.yaw = this.camYaw; const sx = Math.sin(this.camYaw), cz = Math.cos(this.camYaw), D = this.damage();
+    const g = this.g, d = this.def, s = d.skills[i]; if (this.cds[i] > 0 || this.busy || this.riding || this.dash || this.leap) { if (this.cds[i] > 0) g.audio.play('deny', 0.3); return; } this.cancel(); this.charge = 0; this.blocking = false; this.cds[i] = this.recharge(s.cd); this.mark = null; this.quick = 0.25; const sx = Math.sin(this.camYaw), cz = Math.cos(this.camYaw), D = this.damage();
     if (d.id !== 'arcanist' && i === 2) { this.vy = 8.4; this.grounded = false; this.y += 0.06; this.kx = sx * 17; this.kz = cz * 17; this.leap = { t: 0, r: 5, dmg: 62 * D }; this.fig!.action('2H_Melee_Attack_Chop', 1.25, false, 0.1); g.audio.at('jump', this.x, this.y, this.z, 0.9); return; }
     if (d.id === 'guardian') { if (i === 0) { this.dash = { t: 0.55, x: sx, z: cz, hit: new Set() }; this.rig.zoom.knock(150); this.fig!.action('Block_Attack', 0.9, false); g.audio.at('charge', this.x, this.y, this.z, 0.8); } else { this.cry = 10; this.fig!.action('Cheer', 1.3, true); g.audio.at('roar', this.x, this.y + 1.5, this.z, 0.9); g.fx.rings.push(); g.wave(this.x, this.z, 13, [0.35, 0.6, 1], 0.8); for (const m of g.mobs) if (m.alive && m.side === 1 && m.distTo(this) < 12) { m.weak = 6; if (!m.spec.boss) { m.stun = Math.max(m.stun, 0.6); m.cancel(); } m.rouse(this, 0); } } return; }
     if (d.id === 'berserker') { if (i === 0) { this.whirl = 2.1; this.whirlHit = 0; this.fig!.action('2H_Melee_Attack_Spinning', 1, true); this.fig!.loopAction(); } else { this.thirst = 10; this.fig!.action('Cheer', 1.4, true); g.audio.at('roar', this.x, this.y + 1.5, this.z, 1); g.wave(this.x, this.z, 8, [1, 0.15, 0.08], 0.7); } return; }
@@ -161,7 +205,7 @@ export class Hero extends Unit {
   private horse(dt: number) {
     const g = this.g, I = g.input; if (I.hit('KeyH') && !g.rift.on) { if (this.riding) { this.dismount(); return; } if (this.mount && len(this.mount.x - this.x, this.mount.z - this.z) < 3.2) { this.getOn(); return; } if (this.horseCall > 0) return; this.horseCall = 1.5; g.audio.play('whistle', 0.5); if (!this.mount) this.mount = new Beast(g.engine.cast, 'horse', this.def.tint.map((v) => v * 1.4) as [number, number, number]); const b = this.mount, d = len(b.x - this.x, b.z - this.z); if (d > 45 || !b.x) { let ok = false; for (let k = 0; k < 14 && !ok; k++) { const a = this.camYaw + Math.PI + (Math.random() - 0.5) * 2.4, r = 20 + Math.random() * 12, x = this.x + Math.sin(a) * r, z = this.z + Math.cos(a) * r; if (g.nav.open(x, z)) { b.x = x; b.z = z; b.y = g.solids.floor(x, z, this.y + 4); ok = true; } } if (!ok) { b.x = this.x + 2; b.z = this.z + 2; b.y = this.y; } } this.coming = true; }
     const b = this.mount; if (!b) return;
-    if (!this.riding) { const d = len(this.x - b.x, this.z - b.z); let v = 0; if (this.coming) { if (d < 2.4) this.coming = false; else { const a = Math.atan2(this.x - b.x, this.z - b.z); b.yaw += angle(a - b.yaw) * Math.min(1, dt * 4); v = Math.min(12, 1.5 + d * 0.8); } } b.speed += (v - b.speed) * Math.min(1, dt * 4); const p = { x: b.x + Math.sin(b.yaw) * b.speed * dt, z: b.z + Math.cos(b.yaw) * b.speed * dt }; g.solids.push(p, 0.7, b.y, 1.8); b.x = p.x; b.z = p.z; b.y += (g.solids.floor(b.x, b.z, b.y + 1) - b.y) * Math.min(1, dt * 12); b.slope += (this.horseSlope(b) - b.slope) * Math.min(1, dt * 6); const vis = g.sees(b.x, b.y + 1, b.z, 2); b.update(dt, vis); if (vis) b.submit(len(g.eye.x - b.x, g.eye.z - b.z) > 40); }
+    if (!this.riding) { const d = len(this.x - b.x, this.z - b.z); let v = 0; if (this.coming) { if (d < 2.4) this.coming = false; else { const q = angle(Math.atan2(this.x - b.x, this.z - b.z) - b.yaw) * damp(4, dt); b.yaw += q; b.turn += (clamp((q / Math.max(dt, 1e-3)) * 0.4, -1, 1) - b.turn) * damp(5, dt); v = Math.min(12, 1.5 + d * 0.8); } } else b.turn *= 1 - damp(5, dt); b.air = 0; const at = angle(Math.atan2(this.x - b.x, this.z - b.z) - b.yaw); b.gaze = d < 14 && Math.abs(at) < 2.4 ? clamp(at, -1.2, 1.2) : 0; b.speed += (v - b.speed) * Math.min(1, dt * 4); const p = { x: b.x + Math.sin(b.yaw) * b.speed * dt, z: b.z + Math.cos(b.yaw) * b.speed * dt }; g.solids.push(p, 0.7, b.y, 1.8); b.x = p.x; b.z = p.z; b.y += (g.solids.floor(b.x, b.z, b.y + 1) - b.y) * Math.min(1, dt * 12); b.slope += (this.horseSlope(b) - b.slope) * Math.min(1, dt * 6); const vis = g.sees(b.x, b.y + 1, b.z, 2); b.update(dt, vis); if (vis) { const d = len(g.eye.x - b.x, g.eye.z - b.z); b.submit(d > 40 ? 2 : d > 14 ? 1 : 0); } }
   }
   private coming = false;
   private horseSlope(b: Beast) { const f = 1.1, a = this.g.solids.floor(b.x + Math.sin(b.yaw) * f, b.z + Math.cos(b.yaw) * f, b.y + 0.6), c = this.g.solids.floor(b.x - Math.sin(b.yaw) * f, b.z - Math.cos(b.yaw) * f, b.y + 0.6); return -Math.atan((a - c) / (2 * f)); }
@@ -173,47 +217,63 @@ export class Hero extends Unit {
     const top = ay > 0.1 ? (fast ? 15.5 : 7) : ay < -0.1 ? -1.6 : 0; if (fast && ay > 0.1) { this.stamina -= 4 * dt; this.rest = 0.3; } this.horseV += clamp(top - this.horseV, -(ay < -0.1 ? 13 : 5) * dt, (this.horseV < 7 ? 6.5 : 4) * dt);
     const want = Math.abs(ay) + Math.abs(ax) > 0.1 ? this.camYaw - ax * (Math.abs(this.horseV) > 1 ? 0.75 : 1.4) : b.yaw, rate = this.horseV > 9 ? 1.7 : 2.6, turn = clamp(angle(want - b.yaw), -rate * dt, rate * dt); if (Math.abs(this.horseV) > 0.4 || Math.abs(ax) > 0.1) b.yaw += turn; b.turn += (clamp((turn / dt) * 0.6, -1, 1) - b.turn) * Math.min(1, dt * 5); b.bank += (clamp(-(turn / dt) * this.horseV * 0.012, -0.2, 0.2) * -1 - b.bank) * Math.min(1, dt * 5);
     const fx = Math.sin(b.yaw), fz = Math.cos(b.yaw), s = this.horseSlope(b); let v = this.horseV * (1 - clamp(Math.max(0, -s) * 0.75, 0, 0.6)); if (-s > 0.85) { v = Math.min(v, 0); this.horseV *= 0.9; }
-    const p = { x: b.x + fx * v * dt, z: b.z + fz * v * dt }, ox = p.x, oz = p.z; if (g.ground.y(p.x, p.z) < -1.15 && g.solids.floor(p.x, p.z, b.y) < 0.3) { p.x = b.x; p.z = b.z; this.horseV *= 0.5; } g.solids.push(p, 0.75, b.y, 2.2); g.trunks(p, 0.6, b.y); if (len(p.x - ox, p.z - oz) > Math.abs(v) * dt * 0.6 && Math.abs(v) > 3) this.horseV *= 0.9; b.x = p.x; b.z = p.z;
+    const p = { x: b.x + fx * v * dt, z: b.z + fz * v * dt }, ox = p.x, oz = p.z; if (g.ground.y(p.x, p.z) < -1.15 && g.solids.floor(p.x, p.z, b.y) < 0.3) { p.x = b.x; p.z = b.z; this.horseV *= 0.5; } const mx = p.x - b.x, mz = p.z - b.z; p.x = b.x; p.z = b.z; if (g.solids.walk(p, mx, mz, 0.62, b.y, 2.2) && Math.abs(v) > 3 && len(p.x - ox, p.z - oz) > Math.abs(v) * dt * 0.45) this.horseV *= Math.exp(-5 * dt); b.x = p.x; b.z = p.z;
     const f = g.solids.floor(b.x, b.z, b.y); if (this.grounded) { if (I.hit('Space') && this.horseV > 3) { this.vy = 6.6; this.grounded = false; b.y += 0.05; } else if (b.y - f > 1) { this.grounded = false; this.vy = 0; } else b.y += (f - b.y) * Math.min(1, dt * 14); } if (!this.grounded) { this.vy -= 17 * dt; b.y += this.vy * dt; if (b.y <= f) { b.y = f; this.grounded = true; this.shake = Math.max(this.shake, 0.25); g.audio.at('hoof', b.x, b.y, b.z, 1); g.fx.dust(b.x, b.y, b.z, 6, 0.4); } }
     b.slope += (s - b.slope) * Math.min(1, dt * 7); b.speed = this.horseV; this.vx = fx * v; this.vz = fz * v; this.x = b.x; this.z = b.z; this.y = b.y; this.yaw = b.yaw;
     if (this.horseV > 8) for (const m of g.mobs) if (m.alive && m.side !== 0 && m.lastHit > 0.8 && !m.spec.boss && len(m.x - b.x - fx * 1.2, m.z - b.z - fz * 1.2) < 1.35) { g.hurt(m, 16 * this.damage() * (this.horseV / 12), this, { push: 9, stun: 1.3, heavy: true }); this.horseV *= 0.86; }
     if ((I.hit('M0') || I.hit('M2')) && !this.act) { const s2: Swing = this.def.id === 'arcanist' ? this.def.combo[0] : { clip: I.hit('M2') ? '1H_Melee_Attack_Slice_Horizontal' : '1H_Melee_Attack_Slice_Diagonal', speed: 1.7, reach: 3.1, arc: 1.9, dmg: 30, push: 5, stun: 0.7, upper: true }; this.swing(s2, this.damage() * (1 + Math.max(0, this.horseV) / 16), s2.kind ? [this.aim.x, this.aim.y, this.aim.z] : undefined, Math.random() < this.critChance()); }
-    if (I.hit('KeyF')) this.potion(); if (I.hit('KeyV')) this.turnView(); if (I.hit('KeyX')) this.avatar();
+    if (I.hit('KeyF')) this.potion(); if (I.hit('KeyX')) this.avatar();
   }
-  private sit(dt: number) { const b = this.mount!, f = this.fig!, o = { x: 0, y: 0, z: 0 }; b.update(dt, true); b.submit(false); b.seat(o); f.riding = 1; f.lean = b.slope * 0.4 + Math.min(0.32, this.horseV * 0.018); this.saddle = o; }
+  private sit(dt: number) {
+    const b = this.mount!, f = this.fig!, o = this.saddle, I = f.irons; b.air += ((this.grounded ? 0 : 1) - b.air) * damp(9, dt); b.gaze = 0; b.update(dt, true); b.submit(0); b.seat(o); for (let i = 0; i < 2; i++) { b.point(0, i ? -0.318 : 0.318, 0.925, -0.09, FOOT); I[i * 3] = FOOT.x; I[i * 3 + 1] = FOOT.y; I[i * 3 + 2] = FOOT.z; }
+    // the rider rises to the trot, and at a gallop stands in the stirrups and lets the horse move underneath
+    const [rise, up] = b.lilt, free = up * 0.55; this.perch += (o.y - b.y - this.perch) * (free > 0.02 ? damp(7, dt) : 1); o.y += (this.perch + b.y - o.y) * free + rise * 0.075 + up * 0.07; f.riding = 1; f.lean += (b.slope * 0.45 + 0.05 + up * 0.3 + rise * 0.1 - f.lean) * damp(10, dt); const s = up * 0.06; o.x += Math.sin(b.yaw) * s; o.z += Math.cos(b.yaw) * s;
+  }
+  private perch = 1.66;
   saddle = { x: 0, y: 0, z: 0 };
 
   // ---- body and camera ------------------------------------------------------------------------------------------
   private step(dt: number) {
-    const v = len(this.vx, this.vz); if (!this.grounded || v < 0.8) return; const pace = this.riding ? (this.horseV > 9 ? 1.5 : 1.1) : v > 6 ? 1.7 : v > 2.4 ? 1.25 : 0.75; this.steps += v * dt; if (this.steps < pace) return; this.steps = 0; const g = this.g, soft = this.crouching ? 0.25 : 1;
-    if (this.riding) { g.audio.at('hoof', this.x, this.y, this.z, 0.45); if (this.horseV > 9) g.fx.dust(this.x - Math.sin(this.yaw), this.y, this.z - Math.cos(this.yaw), 2, 0.4); return; }
+    const v = len(this.vx, this.vz); if (!this.grounded || v < 0.8) return; if (this.riding) { const n = this.mount!.steps; if (n === this.steps) return; this.steps = n; } else if (!falls(this, dt)) return; const g = this.g, soft = this.crouching ? 0.25 : 1;
+    if (this.room && !this.room.open) { g.audio.at(g.rooms.tread(this), this.x, this.y, this.z, (v > 6 ? 0.5 : 0.34) * soft); return; }
+    if (this.riding) { g.audio.at('hoof', this.x, this.y, this.z, this.horseV > 9 ? 0.5 : 0.36); if (this.horseV > 9) g.fx.dust(this.x - Math.sin(this.yaw), this.y, this.z - Math.cos(this.yaw), 2, 0.4); return; }
     const onStone = this.y - g.ground.y(this.x, this.z) > 0.15, wet = g.ground.y(this.x, this.z) < 0.05 && !onStone; g.audio.at(wet ? 'splash' : onStone || g.ground.yard(this.x, this.z) > 0.6 ? 'stepS' : g.ground.road(this.x, this.z) > 0.4 ? 'stepD' : 'stepG', this.x, this.y, this.z, (v > 6 ? 0.5 : 0.32) * soft); if (v > 6 && g.ground.road(this.x, this.z) > 0.3) g.fx.dust(this.x, this.y, this.z, 1, 0.16); if (wet) g.fx.emit(0, this.x, 0.05, this.z, { n: 5, v: 1.4, up: 1.4, s: 0.06, life: 0.4, g: 8, c: [0.7, 0.8, 0.85], a: 0.5 });
   }
   protected override pose(f: Figure, sp: number) {
-    f.crouch += ((this.crouching ? 1 : 0) - f.crouch) * 0.2; if (this.riding) { f.play('Sit_Chair_Idle', 0.2); f.x = this.saddle.x; f.y = this.saddle.y - 0.9; f.z = this.saddle.z; f.pitch = 0; return; } f.lean = 0; f.riding = 0;
-    const A = this.agile, gun = this.arms.cur, wall = A.wall; f.roll += ((wall ? wall.side * 0.3 : 0) - f.roll) * 0.2; if (A.gliding) f.lean = 0.55; else if (A.swimming) f.lean = 0.35;
+    const dt = this.dt, first = this.view === 'first'; f.crouch += ((this.crouching ? 1 : 0) - f.crouch) * damp(13, dt); if (this.riding) { f.play('Stand', 0.2); f.x = this.saddle.x; f.y = this.saddle.y - 0.74; f.z = this.saddle.z; f.headYaw += (clamp(angle(this.camYaw - this.yaw), -1.1, 1.1) * 0.8 - f.headYaw) * damp(7, dt); f.headPitch += (-f.lean * 0.7 - f.headPitch) * damp(7, dt); f.pitch = 0; f.hipYaw = 0; return; } f.riding = 0;
+    if (this.seat) { const k = ease(this.sat), q = this.seat; f.play(this.sat < 0.5 && !this.seat ? 'Stand' : 'Sit', 0.5); f.guard = ''; f.lean = f.roll = 0; f.hipYaw *= 0.8; f.x += (q.x - f.x) * k; f.z += (q.z - f.z) * k; f.y += (q.y - 0.44 - f.y) * k; f.pitch *= 0.9; f.headYaw += (clamp(angle(this.camYaw - this.yaw), -1, 1) * 0.8 - f.headYaw) * damp(6, dt); f.headPitch *= 0.95; return; }
+    const A = this.agile, gun = this.arms.cur, wall = A.wall; this.hang += ((wall ? wall.side * 0.3 : 0) - this.hang) * damp(13, dt); f.roll += this.hang; if (A.gliding) f.lean = 0.55; else if (A.swimming) f.lean = 0.35;
     if (gun) { const ready = this.aiming > 0.2 || sp < 6.4 || this.g.input.down('M0'); if (ready && f.acting === '') { f.action('2H_Ranged_Aiming', 0.6, true, 0, 0.12); f.loopAction(); } else if (!ready && f.acting === '2H_Ranged_Aiming') f.stopAction(0.15); } else if (f.acting === '2H_Ranged_Aiming') f.stopAction(0.12);
-    if (this.slide > 0) { f.play('Sit_Floor_Idle', 0.12); f.pitch += (clamp(this.camPitch * 0.8, -0.6, 0.7) - f.pitch) * 0.3; return; } if (wall) { f.play('Running_B', 0.1, 1.6); return; } const up = this.act?.s.kind || !!gun || this.aiming > 0.3 || this.charge > 0; f.pitch += (((up || this.view === 'first') && !this.leap ? clamp(this.camPitch * 0.8, -0.6, 0.7) : 0) - f.pitch) * 0.3; if (this.crouching) f.pitch = 0.35; f.headYaw += (clamp(angle(this.camYaw - this.yaw), -0.7, 0.7) * (this.act ? 0 : 0.7) - f.headYaw) * 0.12;
-    if (this.aiming > 0.4 && sp < 0.3 && !gun) { f.play('2H_Ranged_Aiming', 0.2); return; } if (this.charge > 0 && sp < 0.3) return; super.pose(f, sp); if (this.blocking && f.acting === '') { f.action('Blocking', 1, true, 0, 0.09); f.loopAction(); } else if (!this.blocking && f.acting === 'Blocking') f.stopAction(0.12);
+    // seen from its own eyes the back stays straight: a chest that bows would come into view
+    if (first) f.lean = f.roll = 0;
+    const up = !!this.act?.s.kind || !!gun || this.aiming > 0.3 || this.charge > 0 || this.slide > 0, bow = first ? clamp(this.camPitch * 0.12, -0.08, 0.1) : up && !this.leap ? clamp(this.camPitch * 0.8, -0.6, 0.7) : this.crouching ? 0.35 : 0, look = angle(this.camYaw - this.yaw), away = Math.abs(look) > 2; f.pitch += (bow - f.pitch) * damp(20, dt);
+    f.headYaw += ((this.act || away ? 0 : clamp(look, -1, 1) * 0.75) - f.headYaw) * damp(8, dt); f.headPitch += ((this.act || away || up ? 0 : clamp(this.camPitch * 0.55, -0.45, 0.5)) - f.headPitch) * damp(8, dt); f.hipYaw *= wall || this.slide > 0 ? 0.8 : 1;
+    if (this.slide > 0) { f.play('Sit_Floor_Idle', 0.12); return; } if (wall) { f.play('Running_B', 0.1, 1.6); return; }
+    if (this.aiming > 0.4 && sp < 0.3 && !gun) { f.play('2H_Ranged_Aiming', 0.2); return; } if (this.charge > 0 && sp < 0.3) return; super.pose(f, sp);
   }
-  protected override get footed() { return super.footed && !this.riding && !this.agile.swimming && this.slide <= 0 && this.dodge <= 0.05 && !this.lunging && this.whirl <= 0; }
+  protected override get footed() { return super.footed && !this.riding && !this.seat && !this.agile.swimming && this.slide <= 0 && this.dodge <= 0.05 && !this.lunging && this.whirl <= 0; }
 
-  /** Hands: both on a focus carried over the shoulder; steel held up in sight when looking through the hero's eyes. */
+  /** Both hands on a focus carried over the shoulder. */
   private hands(dt: number, eyes: boolean) {
-    const f = this.fig!, L = f.left, R = f.right, A = this.agile, gun = this.arms.cur, calm = !this.riding && !this.busy && !this.dead && !this.lunging && this.whirl <= 0 && this.dodge <= 0 && !A.swimming && !A.hook;
-    const steel = eyes && !gun && calm && !this.act && f.acting === '' && this.charge <= 0 && this.drink <= 0 && this.slide <= 0, both = !eyes && !!gun && calm && !!this.arms.support(L), to = steel || both ? 1 : 0;
-    R.w += (to - R.w) * (1 - Math.exp(-dt * (to ? 7 : 18))); L.w += (to - L.w) * (1 - Math.exp(-dt * (to ? 9 : 18))); if (!to && R.w < 0.01) { R.w = 0; return; }
-    if (gun) { // the butt comes in to the shoulder, so that the other hand reaches the front grip
-      const d = this.rig.sight.d, l = len(d.x, d.z) || 1, rx = -d.z / l, rz = d.x / l, near = GUNS[gun].kind === 'semi' ? 0.42 : 0.3, a = this.aiming; R.from = -1; R.dx = R.dy = R.dz = 0; L.strapped = false; const side = 0.17 - a * 0.06, up = -0.3 + a * 0.13;
-      R.x = this.x + d.x * near + rx * side; R.y = this.y + 1.66 - f.crouch * 0.32 + d.y * near + up; R.z = this.z + d.z * near + rz * side; return;
+    const f = this.fig!, L = f.left, R = f.right, A = this.agile, gun = this.arms.cur, calm = !this.riding && !this.seat && !this.busy && !this.dead && !this.lunging && this.whirl <= 0 && this.dodge <= 0 && !A.swimming && !A.hook;
+    const to = !eyes && !!gun && calm && !!this.arms.support(L) ? 1 : 0;
+    if (this.riding) {
+      // the reins in the left hand, the right one on the thigh until it has something to do
+      const b = this.mount!, free = this.act || f.acting ? 0 : 1, sx = Math.sin(b.yaw), cz = Math.cos(b.yaw), sh = this.def.parts.includes('shield'); L.w += (1 - L.w) * damp(9, dt); R.w += (free - R.w) * damp(free ? 5 : 16, dt); b.point(0, sh ? 0.13 : 0.045, sh ? 1.86 : 1.85, sh ? 0.13 : 0.23, L); L.from = -1; L.strapped = false; [L.ax, L.ay, L.az] = this.g.tips.L; L.dx = sx * 0.6; L.dy = 0.8; L.dz = cz * 0.6;
+      b.point(0, -0.24, 1.83, 0.1, R); R.from = -1; R.strapped = false; [R.ax, R.ay, R.az] = this.g.tips.R; R.dx = sx * 0.55 - cz * 0.3; R.dy = 0.8; R.dz = cz * 0.55 + sx * 0.3; return;
     }
-    const { o, d } = this.rig.sight, yaw = this.camYaw, rx = -Math.cos(yaw), rz = Math.sin(yaw), ux = -rz * d.y, uy = rz * d.x - rx * d.z, uz = rx * d.y, v = len(this.vx, this.vz), run = clamp((v - 5.5) / 2, 0, 1), b = this.grounded ? Math.min(1, v / 5) : 0, p = this.rig.stride, sx = Math.sin(p) * 0.016 * b - this.rig.lag * 0.9, sy = -Math.abs(Math.sin(p)) * 0.016 * b + clamp(-this.vy * 0.004, -0.04, 0.06) + Math.sin(this.g.engine.time * 1.4) * 0.003 - run * 0.07 - (1 - this.rig.hands) * 0.3;
-    const at = (h: Hold, fwd: number, side: number, up: number) => { h.from = -1; h.x = o.x + d.x * fwd + rx * side + ux * up; h.y = o.y + d.y * fwd + uy * up; h.z = o.z + d.z * fwd + rz * side + uz * up; }, aim = (h: Hold, t: readonly number[], fwd: number, side: number, up: number) => { h.ax = t[0]; h.ay = t[1]; h.az = t[2]; h.dx = d.x * fwd + rx * side + ux * up; h.dy = d.y * fwd + uy * up; h.dz = d.z * fwd + rz * side + uz * up; };
-    const tips = this.g.tips; L.strapped = this.def.id === 'guardian'; at(R, 0.5, 0.27 + sx, -0.29 + sy); aim(R, tips.R, 0.42 + run * 0.4, -0.26, 0.87 - run * 0.4);
-    if (this.def.id === 'arcanist') { L.from = 11; L.x = -R.dx * 0.3; L.y = -R.dy * 0.3; L.z = -R.dz * 0.3; L.dx = L.dy = L.dz = 0; } else if (this.def.id === 'berserker') { at(L, 0.5, -0.27 + sx, -0.29 + sy); aim(L, tips.L, 0.42 + run * 0.4, 0.26, 0.87 - run * 0.4); } else { at(L, 0.45, -0.15 + sx, -0.44 + sy - run * 0.08); aim(L, this.g.boss, 0.74, -0.66, 0.16); }
+    R.w += (to - R.w) * (1 - Math.exp(-dt * (to ? 7 : 18))); L.w += (to - L.w) * (1 - Math.exp(-dt * (to ? 9 : 18))); if (!to && R.w < 0.01) { R.w = 0; return; }
+    if (!gun) return; // the butt comes in to the shoulder, so that the other hand reaches the front grip
+    const d = this.rig.sight.d, l = len(d.x, d.z) || 1, rx = -d.z / l, rz = d.x / l, near = GUNS[gun].kind === 'semi' ? 0.42 : 0.3, a = this.aiming; R.from = -1; R.dx = R.dy = R.dz = 0; L.strapped = false; const side = 0.17 - a * 0.06, up = -0.3 + a * 0.13;
+    R.x = this.x + d.x * near + rx * side; R.y = this.y + 1.66 - f.crouch * 0.32 + d.y * near + up; R.z = this.z + d.z * near + rz * side;
   }
-  protected override animate(dt: number) { const own = this.firstEye && this.g.mode === 'fight', first = (own || this.rig.gap < 0.75) && !this.dead && this.g.mode === 'fight', f = this.fig!, gun = !!this.arms.cur && !this.riding; f.parts = own && gun ? [] : first || gun ? this.def.parts.filter((p) => !(first && (p === this.def.head || p === 'cape')) && !(gun && STEEL.has(p))) : this.def.parts; f.cape = f.parts.includes('cape'); this.dist = 0; f.glow = this.ult > 0 ? 1 : 0; this.hands(dt, own); super.animate(dt); }
-  protected override idle() { return this.def.id === 'arcanist' ? '2H_Melee_Idle' : this.g.calm > 6 && this.def.id !== 'berserker' ? 'Idle' : 'Idle'; }
+  protected override animate(dt: number) {
+    const play = this.g.mode === 'fight' && !this.dead, own = this.firstEye && play, f = this.fig!, gun = !!this.arms.cur && !this.riding; f.parts = gun || this.g.story.talking ? this.bare : this.def.parts;
+    // through the hero's own eyes the head, and the arms that another lens already draws, stay out of the picture; the shadow keeps them
+    f.eyes = own ? (this.palms.on ? 2 : 1) : 0; if (own) { f.front[0] = this.rig.lead - 0.02; f.front[1] = Math.sin(this.camYaw); f.front[2] = Math.cos(this.camYaw); } f.veil = own || !play ? 0 : clamp((1.05 - this.rig.gap) / 0.6, 0, 0.94); this.dist = 0; f.glow = this.ult > 0 ? 1 : 0; this.hands(dt, own); super.animate(dt);
+  }
+  protected override idle() { return this.def.id === 'arcanist' ? '2H_Melee_Idle' : 'Idle'; }
+  protected override get tense() { return !this.arms.cur && (this.g.calm < 4 || !!this.rig.foe); }
   protected override landed(v: number) { if (this.leap) return; if (v > 20 && !this.g.rift.on) { if (this.g.input.down('KeyC') || this.dodge > 0) this.g.hud.word('Caída amortiguada'); else this.g.hurt(this, (v - 20) * 8, null, {}); } if (v > 4) { this.g.audio.at('land', this.x, this.y, this.z, Math.min(1, v / 14)); this.g.fx.dust(this.x, this.y, this.z, 3, 0.25); this.shake = Math.max(this.shake, Math.min(0.5, v * 0.025)); } }
   override die() { this.dismount(); super.die(); this.whirl = 0; this.dash = null; this.leap = null; this.charge = 0; this.agile.reset(); }
   parrying() { return this.blockT < 0.2 + (this.perks.parry ?? 0) * 0.05; }

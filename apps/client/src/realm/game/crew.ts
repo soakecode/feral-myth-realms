@@ -1,18 +1,18 @@
-import * as T from 'three';
 import { Builder, M } from '../gfx/build.js';
-import { barrel, cart, crate, woodpile } from '../world/sites.js';
+import { barrel, cart, crate, woodpile } from '../world/props.js';
 import { len, len3 } from '../world/metric.js';
 import type { Game } from './game.js';
 import type { Hero } from './hero.js';
 import { COARSE } from './input.js';
-import type { Mob, Unit } from './unit.js';
+import { MANNERS, type Mob, type Unit } from './unit.js';
+import { WEAR } from './wear.js';
 import type { Zone } from './war.js';
 
 export type Res = 'gold' | 'wood' | 'iron';
 export const RES: Res[] = ['wood', 'iron', 'gold'], RES_NAME: Record<Res, string> = { gold: 'oro', wood: 'madera', iron: 'hierro' };
 /** Where something can be gathered: a tree or a boulder. Trees keep their own index; boulders count down from −1. */
 export interface Source { id: number; res: Res; x: number; z: number; /** Radius of the trunk or the stone. */ r: number }
-export interface Gather { kind: 'gather'; res: Res; at: Source; /** Where the worker stands. */ x: number; z: number; state: 'go' | 'work' | 'carry'; t: number; beat: number; blows: number; load: number; to: Depot | null; /** Seconds a whole trip takes, measured. */ loop: number; since: number; /** Where it was a while ago, to notice when it is stuck. */ px?: number; pz?: number; still?: number }
+export interface Gather { kind: 'gather'; res: Res; at: Source; /** Where the worker stands. */ x: number; z: number; state: 'go' | 'work' | 'carry'; t: number; beat: number; blows: number; load: number; to: Depot | null; /** Seconds a whole trip takes, measured. */ loop: number; since: number; /** Seconds a leg may take before something must be wrong. */ due: number; /** Where it was a while ago, to notice when it is stuck. */ px?: number; pz?: number; still?: number }
 export interface Depot { zone: Zone; x: number; z: number }
 /** What a worker keeps between sessions: resource and place. */
 export type Job = [Res, number, number];
@@ -20,8 +20,7 @@ type P2 = [number, number];
 
 /** What fits on a back, blows to fill it and seconds between them. */
 export const LOAD: Record<Res, number> = { wood: 5, iron: 4, gold: 3 };
-const BLOWS = 9, BEAT = 1.2, SOLDIER = 1.5, REACH = 200, PACE = 3.1, CHOP = '1H_Melee_Attack_Chop';
-const LOOKS: Array<[string, P2 | number[]]> = [['soldier~', [0.42, 0.33, 0.2]], ['arcanist~', [0.3, 0.36, 0.22]], ['berserker', [0.46, 0.22, 0.14]], ['arcanist~', [0.34, 0.3, 0.36]], ['soldier~', [0.26, 0.3, 0.2]]];
+const BLOWS = 9, BEAT = 1.2, SOLDIER = 1.5, REACH = 200, PACE = 3.1, CHOP = '1H_Melee_Attack_Chop', spare = (d: number) => 25 + d * 0.9;
 const ARMS = new Set(['sword', 'shield', 'spear', 'bow', 'axe', 'maul']);
 /** The angle of a boulder also tells what it holds: the shader paints the vein from the same number. */
 export const VEIN = 5.2, BIG = 0.62;
@@ -44,8 +43,8 @@ export class Crew {
   /** What the workers bring in a minute, from the time each trip takes them. */
   rate(res: Res) { let n = 0; for (const m of this.g.mobs) if (m.side === 0 && m.alive && m.order?.kind === 'gather' && m.order.res === res) n += (LOAD[res] * 60) / m.order.loop; return n; }
   /** A villager who lives here starts working for the player. */
-  hire(f: Unit | null, x: number, z: number, look = Math.floor(Math.random() * 20), name?: string): Mob {
-    const g = this.g, m = g.war.enlist('peasant', x, z, 1, name), [body, tint] = LOOKS[look % LOOKS.length]; m.look = look; m.fig!.parts = f?.fig ? [...f.fig.parts] : [body, `@folk${1 + (Math.floor(look / 5) % 4)}`]; m.fig!.tint = (f?.fig?.tint ?? tint) as T.Vector3Tuple; m.fig!.cape = false; m.garb = [...m.fig!.parts];
+  hire(f: Unit | null, x: number, z: number, look = Math.floor(Math.random() * WEAR.length), name?: string): Mob {
+    const g = this.g, m = g.war.enlist('peasant', x, z, 1, name), w = WEAR[look % WEAR.length]; m.look = look; m.manner = MANNERS[w.kind]; m.fig!.parts = [w.body, w.head]; m.fig!.tint = w.tint; m.fig!.scale = w.scale; m.fig!.cape = false; m.garb = [...m.fig!.parts];
     if (f) { m.yaw = f.yaw; m.y = f.y; } return m;
   }
   /** Says why when nobody else can be taken on. */
@@ -54,7 +53,7 @@ export class Crew {
   assign(res: Res, more: boolean) {
     const g = this.g, w = g.war; if (!more) { const l = this.at(res), m = l.find((o) => o.spec.id !== 'peasant') ?? l[l.length - 1]; if (m) { const d = this.near(m.x, m.z); m.order = d ? { kind: 'hold', x: d.x + Math.random() * 3 - 1.5, z: d.z + Math.random() * 3 } : { kind: 'follow' }; m.path = null; } return; }
     let m: Mob | undefined = this.hands().filter((o) => o.order?.kind !== 'gather').sort((a, b) => a.distTo(g.hero) - b.distTo(g.hero))[0];
-    if (!m) { if (!this.room()) return; const f = w.neighbour(g.hero, 60), z = w.near?.owner === 0 ? w.near : null, p = f ? [f.x, f.z] : (z && w.spot(z, 0.5)) ?? [g.hero.x + 2, g.hero.z]; m = this.hire(f, p[0], p[1]); if (f) w.leave(f); g.audio.play('recruit', 0.5); }
+    if (!m) { if (!this.room()) return; const f = w.neighbour(g.hero, 60), z = w.near?.owner === 0 ? w.near : null, p = f ? [f.x, f.z] : (z && w.spot(z, 0.5)) ?? [g.hero.x + 2, g.hero.z]; m = this.hire(f, p[0], p[1], f?.look, f?.soul.name); if (f) { g.errands.gone.add(f.soul.name); w.leave(f); } g.audio.play('recruit', 0.5); }
     this.send([m], res);
   }
 
@@ -108,7 +107,7 @@ export class Crew {
   }
   private post(m: Mob, s: Source): boolean {
     const d = this.near(s.x, s.z), p = this.stand(s, d ?? m, m); if (!p) { this.bad.add(s.id); return false; } const trip = d ? len(d.x - s.x, d.z - s.z) : 40, slow = m.spec.id === 'peasant' ? 1 : SOLDIER, was = m.order?.kind === 'gather' ? m.order : null;
-    m.order = { kind: 'gather', res: s.res, at: s, x: p[0], z: p[1], state: 'go', t: 0, beat: 0, blows: 0, load: 0, to: null, loop: was?.res === s.res ? was.loop : BLOWS * BEAT * slow + (trip * 2) / PACE + 3, since: 0 }; m.path = null; m.pathT = 0; m.target = null; return true;
+    m.order = { kind: 'gather', res: s.res, at: s, x: p[0], z: p[1], state: 'go', t: 0, beat: 0, blows: 0, load: 0, to: null, loop: was?.res === s.res ? was.loop : BLOWS * BEAT * slow + (trip * 2) / PACE + 3, since: 0, due: spare(len(m.x - p[0], m.z - p[1])) }; m.path = null; m.pathT = 0; m.target = null; return true;
   }
   /** Free footing around a source, on the side of the pile if possible. */
   private stand(s: Source, to: { x: number; z: number }, m: Mob): P2 | null {
@@ -125,14 +124,14 @@ export class Crew {
     const g = this.g, h = g.hero, hand = m.spec.id === 'peasant'; o.t += dt; o.since += dt; this.wear(m, o); if (o.state !== 'work') this.free(m, o, dt);
     if (o.state === 'carry') {
       if (h.alive && m.distTo(h) < 4.5 && Math.abs(m.y - h.y) < 2.5 && !h.riding) { this.deliver(m, o); return; } o.to ??= this.near(m.x, m.z); if (!o.to || o.to.zone.owner !== 0) { o.to = this.near(m.x, m.z); if (!o.to) { m.order = { kind: 'follow' }; return; } }
-      if (m.go(o.to.x, o.to.z, Math.min(run, PACE), dt, 1.5) || (o.t > 90 && m.dist > 60)) this.deliver(m, o); return;
+      if (m.go(o.to.x, o.to.z, Math.min(run, PACE), dt, 1.5) || (o.t > o.due && m.dist > 60)) this.deliver(m, o); return;
     }
     if (o.state === 'go') {
-      if (m.go(o.x, o.z, Math.min(run, PACE * 1.15), dt, 0.45)) { o.state = 'work'; o.t = 0; o.blows = 0; o.beat = 0.15 + Math.random() * 0.3; } else if (o.t > 14 + m.distTo(o) * 0.9 || (o.t > 5 && m.distTo(o) < 2.2)) { if (m.distTo(o) < 2.2) { o.state = 'work'; o.t = 0; o.beat = 0.2; } else { this.bad.add(o.at.id); this.again(m, o); } } return;
+      if (m.go(o.x, o.z, Math.min(run, PACE * 1.15), dt, 0.45)) { o.state = 'work'; o.t = 0; o.blows = 0; o.beat = 0.15 + Math.random() * 0.3; } else if (o.t > o.due || (o.t > 5 && m.distTo(o) < 2.2 && m.pace < 0.6)) { if (m.distTo(o) < 2.2) { o.state = 'work'; o.t = 0; o.beat = 0.2; } else { this.bad.add(o.at.id); this.again(m, o); } } return;
     }
     m.wishX = m.wishZ = 0; m.face = m.yawTo(o.at); if (m.distTo(o) > 2.6) { o.state = 'go'; o.t = 0; return; }
     if ((o.beat -= dt) > 0) return; o.beat = BEAT * (hand ? 1 : SOLDIER) * (0.92 + Math.random() * 0.16);
-    if (o.blows >= BLOWS) { o.load = LOAD[o.res]; o.state = 'carry'; o.t = 0; o.to = this.near(m.x, m.z); m.path = null; this.wear(m, o); return; } o.blows++; m.fig!.action(CHOP, 1.2, true); g.after(g.impact(CHOP) / 1.2, () => { if (m.alive && m.order === o) this.chips(o.at, m, m.dist, 0.8); });
+    if (o.blows >= BLOWS) { o.load = LOAD[o.res]; o.state = 'carry'; o.t = 0; o.to = this.near(m.x, m.z); o.due = o.to ? spare(m.distTo(o.to)) : 60; m.path = null; this.wear(m, o); return; } o.blows++; m.fig!.action(CHOP, 1.2, true); g.after(g.impact(CHOP) / 1.2, () => { if (m.alive && m.order === o) this.chips(o.at, m, m.dist, 0.8); });
   }
   /** Caught between crates or rocks: steps out to the nearest open ground. */
   private free(m: Mob, o: Gather, dt: number) {
@@ -142,7 +141,7 @@ export class Crew {
   private again(m: Mob, o: Gather) { const s = this.find(o.res, o.at.x, o.at.z, 45); if (s && this.post(m, s)) return; if (!this.send([m], o.res, null, true)) { const d = this.near(m.x, m.z); m.order = d ? { kind: 'hold', x: d.x, z: d.z } : { kind: 'follow' }; if (m.dist < 80) this.g.hud.toast(`${m.title} no encuentra más ${RES_NAME[o.res]} cerca`); } }
   private deliver(m: Mob, o: Gather) {
     const g = this.g; g.war.res[o.res] += o.load; if (m.dist < 75) { g.hud.number(m.x, m.y + 2.1, m.z, `+${o.load} ${RES_NAME[o.res]}`, `gain ${o.res}`); g.audio.at('suelta', m.x, m.y + 0.5, m.z, 0.7); if (m.dist < 30) g.audio.bark(m, 'done'); g.fx.dust(m.x, m.y, m.z, 3, 0.2); } g.hud.gain(o.res);
-    if (o.since > 6 && o.since < 400) o.loop += (o.since - o.loop) * 0.5; o.since = 0; o.load = 0; o.state = 'go'; o.t = 0; m.path = null; const p = this.stand(o.at, this.near(o.at.x, o.at.z) ?? m, m); if (p) { o.x = p[0]; o.z = p[1]; } else this.again(m, o);
+    if (o.since > 6 && o.since < 400) o.loop += (o.since - o.loop) * 0.5; o.since = 0; o.load = 0; o.state = 'go'; o.t = 0; m.path = null; const p = this.stand(o.at, this.near(o.at.x, o.at.z) ?? m, m); if (p) { o.x = p[0]; o.z = p[1]; o.due = spare(m.distTo(o)); } else this.again(m, o);
   }
   /** Chips fly where the edge bites. */
   private chips(s: Source, u: Unit, dist: number, v: number) {

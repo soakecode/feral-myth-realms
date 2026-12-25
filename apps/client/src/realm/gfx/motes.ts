@@ -24,6 +24,7 @@ export class Motes {
     g.setIndex([0, 1, 2, 0, 2, 3]);
     g.setAttribute('aR', new T.InstancedBufferAttribute(r, 4));
     const m = new T.Mesh(g, material({
+      late: true,
       transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor,
       uniforms: { uDrift: this.drift, uMood: this.mood },
       vert: /* glsl */ `
@@ -67,11 +68,12 @@ void main(){
     view.scene.add(m);
   }
 
-  update(dt: number, sky: Sky) {
+  /** `under`: how much of a roof there is overhead. */
+  update(dt: number, sky: Sky, under = 0) {
     const v = this.view, d = this.drift.value, m = this.mood.value, wind = U.uWind.value, up = v.beyond ? 0.75 : 0.02, C = v.camera;
     d.x += wind.x * dt * 0.22; d.z += wind.y * dt * 0.22; d.y += up * dt;
     for (const k of ['x', 'y', 'z'] as const) if (d[k] > 1800) d[k] -= 1800; // whole boxes, so nothing jumps
-    m.set(sky.dark, v.beyond ? 1 : 0, (2 * Math.tan((C.fov * Math.PI) / 360) / v.internal[1]) * 0.62, v.beyond ? 1 : 1 - Math.min(1, U.uAir.value.y * 2));
+    m.set(sky.dark, v.beyond ? 1 : 0, (2 * Math.tan((C.fov * Math.PI) / 360) / v.internal[1]) * 0.62, (v.beyond ? 1 : 1 - Math.min(1, U.uAir.value.y * 2)) * (1 - under));
     this.geo.instanceCount = v.spec.motes;
   }
 }

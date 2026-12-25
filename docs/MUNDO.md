@@ -74,6 +74,24 @@ Después la isla sigue abierta: asaltos, ecos por encontrar y el Umbral sin fond
 
 Doce recuerdos sueltos repartidos por sitios altos o incómodos: tejados, torres, el mástil del pecio, el arco del puente. Cada uno guarda una escena corta de antes del invierno. Juntos cuentan lo que Aldric no cuenta.
 
+## Lo que Aliso calla
+
+El invierno en que murió Ena quedaban en Aliso once haces de leña para treinta y cuatro casas. Ena mandó los diez de su cuarto con Anselmo, el carretero, y pidió que no se lo contaran a su padre. A los pocos días murió de frío. El concejo lo supo, tachó el acta y acordó no volver a nombrarlo. Anselmo subió solo al castillo a decirlo y no regresó. A la semana había guardia nueva en el camino, y uno andaba igual que él.
+
+Hay una casa cerrada en la aldea. Nadie habla de ella y nadie ha echado la llave.
+
+## Los encargos
+
+| Encargo | Quién | Qué se descubre |
+| --- | --- | --- |
+| **La hornada** | Sancha, tahonera | La Corona se llevó la leña y dejó la harina |
+| **Los perros de nadie** | Mencía, labradora | Los lobos eran del Ciervo y ya no saben de quién son |
+| **Cinco patas** | Nela, nieta de Elvira | Un ciervo de madera que vale más que el del santuario |
+| **La casa cerrada** | Elvira, la más vieja | De quién era la leña de aquel invierno |
+| **La silla de Mateo** | Inés, remendona | Su marido preguntó si podía llevarse una silla al ejército |
+| **Ciento doce cartas** | Evaristo, aduanero | Lo que ponía en la que esperaba Maren |
+| **Los ocho** | Olalla, cocinera de la mina | Quiénes eran los que hacían guardia en la bocamina |
+
 ## Las decisiones
 
 | Dónde | Opción | Consecuencia |
@@ -84,6 +102,8 @@ Doce recuerdos sueltos repartidos por sitios altos o incómodos: tejados, torres
 | | Quedarse con ellos | El puerto rinde más oro |
 | Paso | Aceptar el duelo de Hroald | Al vencerlo se marcha y su guardia con él |
 | | Atacar con todo | Pelea abierta contra la guarnición |
+| Trono | Contarle a Aldric lo de la leña | Deja de buscar culpables. Ena lo nota, y el epílogo también. Hace falta haber acabado *La casa cerrada* |
+| | Callárselo | Sigue dando vueltas a quién echarle la culpa, y Ena lo oye |
 | Final | Dormir o apagar la Brasa | Dos finales |
 
 ## Cómo suena la gente

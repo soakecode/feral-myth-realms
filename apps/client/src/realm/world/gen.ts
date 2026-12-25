@@ -1,4 +1,4 @@
-import { BRIDGE, HALF, LAKE, LINKS, PLACES, RES, RIVER, SIZE, type WorldData } from './layout.js';
+import { BRIDGE, HALF, HOMES, LAKE, LINKS, PLACES, RES, RIVER, SIZE, WORN, type Place, type WorldData } from './layout.js';
 
 const PERM = new Uint8Array(512);
 (() => {
@@ -58,6 +58,26 @@ const smooth = (a: number, b: number, v: number) => {
   return t * t * (3 - 2 * t);
 };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+/** From a point in the frame of a place to the island, and back. */
+const out = (p: Place, x: number, z: number): [number, number] => { const c = Math.cos(p.yaw), s = Math.sin(p.yaw); return [p.x + x * c + z * s, p.z - x * s + z * c]; };
+const back = (p: Place, x: number, z: number): [number, number] => { const c = Math.cos(p.yaw), s = Math.sin(p.yaw), a = x - p.x, b = z - p.z; return [a * c - b * s, a * s + b * c]; };
+/** Distance to a line of points; the first number is not one of them. */
+const along = (l: number[], x: number, z: number) => {
+  if (l.length < 5) return Math.hypot(x - l[1], z - l[2]); let b = Infinity;
+  for (let i = 1; i < l.length - 2; i += 2) { const ax = l[i], az = l[i + 1], dx = l[i + 2] - ax, dz = l[i + 3] - az, t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz), 0, 1); const u = x - ax - dx * t, v = z - az - dz * t; b = Math.min(b, u * u + v * v); } return Math.sqrt(b);
+};
+/** The box round a line, a stride wider than what it can wear down. */
+const BOX = new WeakMap<number[], number[]>(), boxOf = (l: number[]) => { let b = BOX.get(l); if (!b) { const m = l[0] + (l.length < 5 ? 6 : 2.5); b = [Infinity, -Infinity, Infinity, -Infinity]; for (let i = 1; i < l.length - 1; i += 2) { b[0] = Math.min(b[0], l[i] - m); b[1] = Math.max(b[1], l[i] + m); b[2] = Math.min(b[2], l[i + 1] - m); b[3] = Math.max(b[3], l[i + 1] + m); } BOX.set(l, b); } return b; };
+/** How worn the ground is there: 0 grows what it likes, 0.5 is bare earth, 1 is cobbled. */
+function wear(p: Place, wx: number, wz: number): number {
+  const W = WORN[p.kind], d = Math.hypot(wx - p.x, wz - p.z), [x, z] = back(p, wx, wz), n = noise(wx / 2.7, wz / 2.7); let e = smooth(p.r * 0.92, p.r * 0.5, d + 14 * noise(wx / 15 + 4, wz / 15)) * (W?.bare ?? 0.45) * (0.75 + 0.7 * noise(wx / 6.5 + 9, wz / 6.5)), q = 0;
+  for (const l of W?.lanes ?? []) { const b = boxOf(l); if (x > b[0] && x < b[1] && z > b[2] && z < b[3]) e = Math.max(e, smooth(l[0] + 0.7, l[0] - 0.5, along(l, x, z) + n * (l.length < 5 ? 3 : 0.7))); }
+  for (const [a, b, r, s] of W?.paved ?? []) q = Math.max(q, smooth(0.7, -0.5, (s === undefined ? Math.hypot(x - a, z - b) - r : Math.max(Math.abs(x - a) - r, Math.abs(z - b) - s)) + n * 0.9)); return Math.max(clamp(e, 0, 1) * 0.5, q > 0 ? 0.5 + 0.5 * q : 0);
+}
+/** Inside sown land. */
+const sown = (p: Place, wx: number, wz: number) => { const [x, z] = back(p, wx, wz); let k = 0; for (const [a, b, r, s, t] of WORN[p.kind]?.fields ?? []) { const c = Math.cos(t), q = Math.sin(t), u = (x - a) * c - (z - b) * q, v = (x - a) * q + (z - b) * c; k = Math.max(k, smooth(2, -1.5, Math.max(Math.abs(u) - r, Math.abs(v) - s))); } return k; };
+/** What the roads have to go round. */
+const obstacles = () => PLACES.flatMap((p) => [...(p.kind === 'village' || p.kind === 'port' ? HOMES[p.kind].map(([x, z, , w, d]) => [x, z, Math.hypot(w, d) / 2 + 3.4]) : []), ...(WORN[p.kind]?.keep ?? [])].map(([x, z, r]) => [...out(p, x, z), r]));
 export function rng(seed: number) {
   let s = seed >>> 0;
   return () => {
@@ -189,14 +209,13 @@ export function generate(progress: (p: number) => void = () => undefined): World
   // ---- roads: cheapest walk over the real slopes -------------------------------------
   const G = 320, GC = SIZE / G, cost = new Float32Array(G * G), gh = new Float32Array(G * G), worn = new Uint8Array(G * G);
   for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) gh[j * G + i] = at((i + 0.5) * GC - HALF, (j + 0.5) * GC - HALF);
-  const castle = PLACES.find((p) => p.kind === 'castle')!, bias = new Float32Array(G * G);
-  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) { const wx = (i + 0.5) * GC - HALF, wz = (j + 0.5) * GC - HALF; if (gh[j * G + i] >= 1.6) bias[j * G + i] = (Math.hypot(wx - castle.x, wz - castle.z) < castle.r + 6 ? 40 : 1) * (1 + 0.35 * noise(wx / 60, wz / 60)); }
+  const castle = PLACES.find((p) => p.kind === 'castle')!, walls = PLACES.filter((p) => p.kind === 'camp'), blocks = obstacles(), bias = new Float32Array(G * G);
+  for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) { const wx = (i + 0.5) * GC - HALF, wz = (j + 0.5) * GC - HALF; if (gh[j * G + i] >= 1.6) bias[j * G + i] = (Math.hypot(wx - castle.x, wz - castle.z) < castle.r + 6 || walls.some((q) => Math.hypot(wx - q.x, wz - q.z) < 32) ? 40 : 1) * (1 + 0.35 * noise(wx / 60, wz / 60)); }
   const node = (id: string): [number, number] => {
     if (id === 'bridgeE') return [BRIDGE.x + BRIDGE.half + 10, BRIDGE.z];
     if (id === 'bridgeW') return [BRIDGE.x - BRIDGE.half - 10, BRIDGE.z];
     const p = PLACES.find((q) => q.id === id)!;
-    const out = p.kind === 'castle' ? p.r + 14 : 0;
-    return [p.x + Math.sin(p.yaw) * out, p.z + Math.cos(p.yaw) * out];
+    return out(p, ...(WORN[p.kind]?.door ?? [0, p.kind === 'castle' ? p.r + 14 : 0] as [number, number]));
   };
   const roads: WorldData['roads'] = [];
   const DIR = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1], [2, 1], [2, -1], [-2, 1], [-2, -1], [1, 2], [1, -2], [-1, 2], [-1, -2]];
@@ -232,23 +251,30 @@ export function generate(progress: (p: number) => void = () => undefined): World
     pts.push([sx, sz]); pts.reverse();
     for (let k = 0; k < 4; k++) pts = pts.map((p, i) => (i === 0 || i === pts.length - 1 ? p : [(pts[i - 1][0] + p[0] * 2 + pts[i + 1][0]) / 4, (pts[i - 1][1] + p[1] * 2 + pts[i + 1][1]) / 4]));
     // resample every 4 m
-    const out: number[] = []; let carry = 0;
-    for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az); for (; carry < l; carry += 4) out.push(ax + ((bx - ax) * carry) / l, az + ((bz - az) * carry) / l); carry -= l; }
-    out.push(tx, tz);
-    roads.push({ from, to, pts: out });
+    const line: number[] = []; let carry = 0;
+    for (let i = 0; i < pts.length - 1; i++) { const [ax, az] = pts[i], [bx, bz] = pts[i + 1], l = Math.hypot(bx - ax, bz - az); for (; carry < l; carry += 4) line.push(ax + ((bx - ax) * carry) / l, az + ((bz - az) * carry) / l); carry -= l; }
+    line.push(tx, tz);
+    // round the houses, not through them; only those that stand near this road count
+    const by = blocks.filter(([a, b, r]) => { for (let i = 0; i < line.length; i += 2) { const dx = line[i] - a, dz = line[i + 1] - b, m = r + 90; if (dx * dx + dz * dz < m * m) return true; } return false; });
+    for (let k = 0; k < 60; k++) for (let i = 2; i < line.length - 2; i += 2) {
+      let x = (line[i - 2] + line[i] * 2 + line[i + 2]) / 4, z = (line[i - 1] + line[i + 1] * 2 + line[i + 3]) / 4, hit = false;
+      for (const [a, b, r] of by) { const dx = x - a, dz = z - b; if (dx * dx + dz * dz < r * r) { const d = Math.hypot(dx, dz) || 1; hit = true; x = a + (dx / d) * r; z = b + (dz / d) * r; } }
+      if (hit) { line[i] = x; line[i + 1] = z; } else if (k % 4 === 3 && by.some(([a, b, r]) => (x - a) * (x - a) + (z - b) * (z - b) < (r + 26) * (r + 26))) { line[i] = x; line[i + 1] = z; }
+    }
+    roads.push({ from, to, pts: line });
   }
-  const road = new Float32Array(N * N);
+  const road = new Float32Array(N * N), side = new Float32Array(N * N), reach = new Float32Array(N * N).fill(1e9), w = new Float32Array(N * N), to = new Float32Array(N * N), hits: number[] = [];
   for (const r of roads) {
     const n = r.pts.length / 2, lev = new Float32Array(n);
     for (let i = 0; i < n; i++) lev[i] = at(r.pts[i * 2], r.pts[i * 2 + 1]);
     for (let k = 0; k < 24; k++) for (let i = 1; i < n - 1; i++) lev[i] = (lev[i - 1] + lev[i] * 2 + lev[i + 1]) / 4;
-    const w = new Float32Array(N * N), hh = new Map<number, number>();
     for (let i = 0; i < n; i++) stamp(r.pts[i * 2], r.pts[i * 2 + 1], 13, (d, k, wx, wz) => {
       const t = smooth(12.5, 3.2, d);
-      if (t > w[k]) { w[k] = t; hh.set(k, lev[i]); }
-      road[k] = Math.max(road[k], smooth(3.9, 1.7, d + 1.3 * noise(wx / 5, wz / 5)));
+      if (t > w[k]) { if (!w[k]) hits.push(k); w[k] = t; to[k] = lev[i]; }
+      if (d < reach[k]) { const a = Math.max(0, i - 1) * 2, b = Math.min(n - 1, i + 1) * 2; let tx = r.pts[b] - r.pts[a], tz = r.pts[b + 1] - r.pts[a + 1]; const l = (Math.hypot(tx, tz) || 1) * (tx + tz * 0.31 < 0 ? -1 : 1); tx /= l; tz /= l; reach[k] = d; side[k] = (wx - r.pts[i * 2]) * tz - (wz - r.pts[i * 2 + 1]) * tx; }
+      if (d < 6.5) road[k] = Math.max(road[k], smooth(3.9, 1.7, d + 1.3 * noise(wx / 5, wz / 5)));
     });
-    for (const [k, y] of hh) H[k] = lerp(H[k], y, w[k]);
+    for (const k of hits) { H[k] = lerp(H[k], to[k], w[k]); w[k] = 0; } hits.length = 0;
   }
   progress(0.75);
 
@@ -304,7 +330,13 @@ export function generate(progress: (p: number) => void = () => undefined): World
   }
   for (const p of PLACES) stamp(p.x, p.z, p.r + 26, (d, k) => { forest[k] *= smooth(p.r - 6, p.r + 24, d); });
   for (const r of roads) for (let i = 0; i < r.pts.length; i += 2) stamp(r.pts[i], r.pts[i + 1], 10, (d, k) => { forest[k] *= smooth(4, 10, d); });
-  for (let k = 0; k < N * N; k++) { splat[k * 4] = road[k] * 255; splat[k * 4 + 1] = forest[k] * 255; splat[k * 4 + 2] = H[k] < -2 ? 128 : clamp(128 + 127 * fbm((k % N) / 34, ((k / N) | 0) / 34, 3) * 1.5, 0, 255); splat[k * 4 + 3] = yard[k] * 255; }
+  for (let k = 0; k < N * N; k++) { splat[k * 4] = road[k] * 255; splat[k * 4 + 1] = forest[k] * 255; splat[k * 4 + 2] = 128 + clamp(side[k] * 20 * smooth(5.8, 4.2, Math.abs(side[k])), -120, 120); }
+  // lanes, cobbles and sown land
+  for (const p of PLACES) {
+    stamp(p.x, p.z, p.r + 34, (_, k, wx, wz) => { const v = wear(p, wx, wz), f = sown(p, wx, wz); splat[k * 4 + 3] = Math.max(splat[k * 4 + 3], v * 235); if (f > 0) splat[k * 4 + 2] = Math.max(splat[k * 4 + 2], 128 + 127 * f); });
+    const R = p.r + 34, i0 = Math.max(0, Math.floor((p.x - R + HALF) / I)), i1 = Math.min(RES - 1, Math.ceil((p.x + R + HALF) / I)), j1 = Math.min(RES - 1, Math.ceil((p.z + R + HALF) / I));
+    for (let j = Math.max(0, Math.floor((p.z - R + HALF) / I)); j <= j1; j++) for (let i = i0; i <= i1; i++) { const q = (j * RES + i) * 4 + 3; normal[q] = Math.min(normal[q], 255 - 255 * wear(p, i * I - HALF, j * I - HALF)); }
+  }
 
   const trees: number[] = [], rocks: number[] = [], step = 6.6, cells = Math.floor(SIZE / step);
   for (let j = 0; j < cells; j++) for (let i = 0; i < cells; i++) {
@@ -320,6 +352,7 @@ export function generate(progress: (p: number) => void = () => undefined): World
     const steep = 1 - upAt(x, z), shore = h < 3.4 ? 0.02 : 0, rk = rand();
     if (rk < 0.006 + steep * 0.13 + shore && road[k] < 0.05 && yard[k] < 0.2) rocks.push(x, z, 0.35 + Math.pow(rand(), 3.2) * (steep > 0.2 ? 4.2 : 2.4), rand() * 6.283);
   }
+  for (const p of PLACES) for (const [x, z, h, kind] of WORN[p.kind]?.trees ?? []) trees.push(...out(p, x, z), h, kind + (((x * 7.3 + z * 3.1) % 1) + 1) % 1 * 0.999);
   progress(1);
   return { height, normal, splat, trees: new Float32Array(trees), rocks: new Float32Array(rocks), roads, levels };
 }

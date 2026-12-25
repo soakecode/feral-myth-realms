@@ -1,6 +1,7 @@
 // Visual test bench (not shipped: dev.html is not a build input).
 import * as T from 'three';
 import { CastData } from './gfx/cast.js';
+import { leaves } from './gfx/textures.js';
 import { Figure } from './gfx/figure.js';
 import { Beast } from './gfx/beast.js';
 import { Fx } from './gfx/fx.js';
@@ -19,11 +20,11 @@ const worker = new Worker(new URL('./world/worker.ts', import.meta.url), { type:
 const parts: { detail?: Uint8Array; noise?: Uint8Array; world?: WorldData } = {};
 const t0 = performance.now(), stamp = (s: string) => log.push(`${Math.round(performance.now() - t0)} ${s}`);
 const ready = new Promise<void>((ok) => { worker.onmessage = (e) => { Object.assign(parts, e.data); if (parts.world) { stamp('world'); ok(); } }; });
-const [cast] = await Promise.all([CastData.load('/realm/cast.bin').then((c) => (stamp('cast'), c)), ready]);
+const [cast, plants] = await Promise.all([CastData.load('/realm/cast.bin').then((c) => (stamp('cast'), c)), leaves(2048), ready]);
 const canvas = document.getElementById('c') as HTMLCanvasElement;
-const E = new Engine(canvas, (q.get('tier') ?? 'medium') as Tier, parts.world!, { detail: parts.detail!, noise: parts.noise! }, cast);
+const E = new Engine(canvas, (q.get('tier') ?? 'medium') as Tier, parts.world!, { detail: parts.detail!, noise: parts.noise! }, cast, plants);
 stamp('engine');
-await E.arrays.load(0); stamp('tex0'); await E.arrays.load(1); stamp('tex1');
+await Promise.all([E.arrays.load(0), E.wear()]); stamp('tex0'); await E.arrays.load(1); await E.wardrobe!.rest(); await E.terrain.refine(E.view); stamp('tex1');
 E.view.resize(innerWidth, innerHeight);
 E.sky.hour = Number(q.get('h') ?? 8); E.sky.update(0);
 const allFires: import('./gfx/build.js').Fire[] = [];
@@ -42,8 +43,8 @@ const tick = (now: number) => {
   const dt = Math.min(0.1, (now - last) / 1000); last = now; ft += dt; n++;
   if (ft > 1) { W.__fps = `${(n / ft).toFixed(1)}fps ${E.view.calls}calls ${(E.view.tris / 1e3).toFixed(0)}k ${E.view.internal.join('x')} scale ${E.view.scale.toFixed(2)}`; ft = 0; n = 0; }
   E.cast.begin();
-  for (const f of figs) { const d = C.position.distanceTo(new T.Vector3(f.x, f.y, f.z)); f.update(dt, d, true, E.time); f.submit(d > 28); }
-  for (const b of beasts) { b.update(dt, true); b.submit(false); }
+  for (const f of figs) { const d = C.position.distanceTo(new T.Vector3(f.x, f.y, f.z)); f.update(dt, d, true, E.time); f.submit(d > 26 ? 2 : d > 10 ? 1 : 0); }
+  for (const b of beasts) { b.update(dt, true); b.submit(0); }
   E.cast.end(); fx.fires = allFires; fx.update(dt, C.position);
   if (!W.lockFocus) { C.getWorldDirection(focus); focus.multiplyScalar(14).add(C.position); focus.y = E.ground.y(focus.x, focus.z); }
   E.frame(dt, focus);

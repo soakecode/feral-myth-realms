@@ -259,7 +259,7 @@ export class Works {
     const view = this.g.engine.view; m = b.mesh(view, { value: new T.Vector3(1, 1, 1) });
     // borrow the geometry only: no shadows, and a material that follows the mesh transform
     view.uncast(m); (m.material as T.Material).dispose(); (m.userData.depth as T.Material).dispose(); m.layers.disable(1);
-    this.ghostMat ??= material({
+    this.ghostMat ??= material({ late: true,
       vert: 'in vec4 aNor;out vec3 vN;void main(){vN=mat3(modelMatrix)*aNor.xyz;gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.);}',
       frag: 'in vec3 vN;uniform vec4 uTint;void main(){vec3 n=normalize(vN);float k=.65+.35*abs(n.y)+.15*n.x;outColor=vec4(uTint.rgb*k,uTint.a);}',
       uniforms: { uTint: this.tint }, transparent: true, depthWrite: false,

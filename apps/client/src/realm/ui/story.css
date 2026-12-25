@@ -174,3 +174,12 @@
 #hud .pane p.y-best{color:var(--gold);font-weight:700}
 #hud .y-btns{justify-content:center}
 #hud .y-btns button{min-height:44px}
+/* a sheet of paper in the hand */
+#hud .k-card.page{background:radial-gradient(ellipse at center,rgba(9,7,6,.62),rgba(9,7,6,.34) 60%,rgba(9,7,6,.2))}
+#hud .k-card.page .k-body{max-width:min(520px,100%);padding:clamp(26px,5vh,46px) clamp(24px,5vw,50px);text-align:left;color:#2c2116;background:radial-gradient(120% 90% at 20% 10%,#eadbb8,#dcc89d 62%,#c7ae7f);border-radius:3px 7px 4px 8px;box-shadow:0 26px 70px rgba(0,0,0,.6),inset 0 0 60px rgba(120,82,34,.28);transform:rotate(-.7deg)}
+#hud .k-card.page .k-act,#hud .k-card.page .k-rule{display:none}
+#hud .k-card.page .k-body>*{transition-duration:.3s;transition-delay:0s;transform:none}
+#hud .k-card.page .k-title{margin:0 0 16px;font-size:clamp(20px,3vw,26px);line-height:1.2;color:#4a2f16;text-shadow:none;text-wrap:balance}
+#hud .k-card.page .k-text{max-width:none;margin:0;font:500 clamp(17px,2.2vw,20px)/1.55 Alegreya,Georgia,serif;white-space:pre-line}
+#hud .j-wait .j-mark::before{content:'';width:8px;height:8px;border-radius:50%;background:#9fd4e6}
+#hud .j-follow{margin-top:8px;padding:6px 14px;font-size:14px}

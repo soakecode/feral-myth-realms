@@ -1,24 +1,24 @@
 import { COARSE } from './input.js';
 
 /** Words of Vorna: who speaks, what they say and what is remembered. Rules live in story.ts. */
-export type Who = 'maren' | 'oria' | 'tello' | 'berta' | 'ysolde' | 'corvo' | 'hroald' | 'aldric' | 'ena' | 'lobo' | 'oso' | 'cuervo' | 'ciervo' | 'bestia';
+export type Who = 'maren' | 'oria' | 'tello' | 'berta' | 'ysolde' | 'corvo' | 'hroald' | 'aldric' | 'ena' | 'lobo' | 'oso' | 'cuervo' | 'ciervo' | 'bestia' | /** Whoever of the island the hero is talking to. */ 'vecino';
 type RGB = [number, number, number];
 export interface Person { name: string; role: string; tone: string; pitch: number; about: string; parts?: string[]; /** Worn in battle and taken off to talk. */ helm?: string; tint?: RGB; scale?: number }
-export const PEOPLE: Record<Exclude<Who, 'bestia'>, Person> = {
-  maren: { name: 'Maren', role: 'Barquera', tone: '#8fc7d6', pitch: 1.12, about: 'Contrabandista. Lleva nueve años intentando salir de Vorna y te ha sacado del agua.', parts: ['soldier~', 'cape'], tint: [0.05, 0.2, 0.25], scale: 0.97 },
-  oria: { name: 'Oria', role: 'Herrera de Aliso', tone: '#f0a45e', pitch: 0.94, about: 'Forjó las primeras espadas de ceniza. Ahora encierra chispas de la Brasa en hueso y hierro.', parts: ['berserker~'], tint: [0.34, 0.14, 0.05], scale: 1 },
-  tello: { name: 'Tello', role: 'Aprendiz', tone: '#e6d27a', pitch: 1.42, about: 'Catorce años y mucha prisa. Su hermano lleva el uniforme de la Corona.', parts: ['soldier~'], tint: [0.4, 0.34, 0.1], scale: 0.85 },
-  berta: { name: 'Berta', role: 'Guardesa del Ciervo', tone: '#9ad6a4', pitch: 0.86, about: 'Cuida el santuario a ciegas. Crió a la hija del rey.', parts: ['arcanist~', 'staff'], tint: [0.3, 0.38, 0.3], scale: 0.95 },
-  ysolde: { name: 'Ysolde', role: 'Capataz de la mina', tone: '#c9b3a0', pitch: 1.0, about: 'Bajó la cabeza para que los mineros comieran. Se sabe de memoria todas las raciones.', parts: ['guardian~'], helm: 'kettleHat', tint: [0.24, 0.13, 0.09], scale: 1.08 },
-  corvo: { name: 'Corvo', role: 'Señor de Puerto Ámbar', tone: '#d58ad0', pitch: 0.9, about: 'Pirata. Cobra al rey, a los pescadores y a sí mismo.', parts: ['berserker', 'cape'], helm: 'bearHood', tint: [0.12, 0.04, 0.18], scale: 1.1 },
+export const PEOPLE: Record<Exclude<Who, 'bestia' | 'vecino'>, Person> = {
+  maren: { name: 'Maren', role: 'Barquera', tone: '#8fc7d6', pitch: 1.12, about: 'Contrabandista. Lleva nueve años intentando salir de Vorna y te ha sacado del agua.', parts: ['coat~'], tint: [0.088, 0.185, 0.21], scale: 0.97 },
+  oria: { name: 'Oria', role: 'Herrera de Aliso', tone: '#f0a45e', pitch: 0.94, about: 'Forjó las primeras espadas de ceniza. Ahora encierra chispas de la Brasa en hueso y hierro.', parts: ['smith~'], tint: [0.085, 0.13, 0.08], scale: 1 },
+  tello: { name: 'Tello', role: 'Aprendiz', tone: '#e6d27a', pitch: 1.42, about: 'Catorce años y mucha prisa. Su hermano lleva el uniforme de la Corona.', parts: ['tunic~'], tint: [0.45, 0.355, 0.17], scale: 0.85 },
+  berta: { name: 'Berta', role: 'Guardesa del Ciervo', tone: '#9ad6a4', pitch: 0.86, about: 'Cuida el santuario a ciegas. Crió a la hija del rey.', parts: ['robe', 'staff'], tint: [0.3, 0.38, 0.3], scale: 0.95 },
+  ysolde: { name: 'Ysolde', role: 'Capataz de la mina', tone: '#c9b3a0', pitch: 1.0, about: 'Bajó la cabeza para que los mineros comieran. Se sabe de memoria todas las raciones.', parts: ['coat'], helm: 'kettleHat', tint: [0.3, 0.17, 0.11], scale: 1.08 },
+  corvo: { name: 'Corvo', role: 'Señor de Puerto Ámbar', tone: '#d58ad0', pitch: 0.9, about: 'Pirata. Cobra al rey, a los pescadores y a sí mismo.', parts: ['coat', 'cape'], helm: 'bearHood', tint: [0.16, 0.066, 0.155], scale: 1.1 },
   hroald: { name: 'Hroald', role: 'Capitán del Paso', tone: '#a9bfe6', pitch: 0.72, about: 'Juró un cargo. Le está costando servir al hombre que lo ocupa.', parts: ['guardian', 'cape'], helm: 'wolfHelm', tint: [0.1, 0.13, 0.2], scale: 1.14 },
   aldric: { name: 'Aldric', role: 'Rey de Ceniza', tone: '#e07a5f', pitch: 0.66, about: 'Fue un buen rey. Bajó a buscar a su hija y subió con otra cosa.', parts: ['guardian', 'cape'], tint: [0.05, 0.035, 0.045], scale: 1.2 },
-  ena: { name: 'Ena', role: 'La que volvió', tone: '#ffe3b0', pitch: 1.5, about: 'Hija de Aldric y Voz del Ciervo. Murió con once años, en un invierno sin leña.', parts: ['arcanist~'], tint: [0.9, 0.72, 0.5], scale: 0.78 },
+  ena: { name: 'Ena', role: 'La que volvió', tone: '#ffe3b0', pitch: 1.5, about: 'Hija de Aldric y Voz del Ciervo. Murió con once años, en un invierno sin leña.', parts: ['dress~'], tint: [0.95, 0.8, 0.6], scale: 0.78 },
   lobo: { name: 'El Lobo', role: '', tone: '#8db6ff', pitch: 0.7, about: '' }, oso: { name: 'El Oso', role: '', tone: '#ff9170', pitch: 0.55, about: '' }, cuervo: { name: 'El Cuervo', role: '', tone: '#c3a2ff', pitch: 1.05, about: '' }, ciervo: { name: 'El Ciervo', role: '', tone: '#a6eab4', pitch: 0.82, about: '' },
 };
 
 export interface Pick { text: string; /** Remembered for later. */ set?: string; /** What is said back, before the scene goes on. */ then?: Line[] }
-export interface Line { who: Who; text: string; pick?: Pick[] }
+export interface Line { who: Who; text: string; pick?: Pick[]; /** Only said when this has happened. */ if?: string }
 export const SCENES: Record<string, Line[]> = {
   maren: [
     { who: 'maren', text: 'Respiras. Lástima, ya había medido tus botas.', pick: [
@@ -117,6 +117,9 @@ export const SCENES: Record<string, Line[]> = {
     { who: 'aldric', text: 'Espera. No te lo pido por mí.' },
     { who: 'aldric', text: 'Tenía once años y las manos heladas. ¿Tú qué habrías hecho? No contestes. Todos contestan lo mismo, y ninguno la ha llevado en brazos.' },
     { who: 'aldric', text: 'Sé que no es mi hija. Lo supe la primera noche. Canta sus canciones con la letra cambiada.' },
+    { who: 'aldric', if: 'casa', text: 'Tienes cara de saber algo. Dilo, que a mí ya nadie me cuenta nada.', pick: [
+      { text: 'Ena mandó su leña a Aliso.', set: 'lena_dicha', then: [{ who: 'aldric', text: 'Diez haces. Me dijeron que se habían perdido por el camino.' }, { who: 'aldric', text: 'Doce años buscando a quién culpar. Y había sido ella, portándose bien.' }] },
+      { text: 'No es nada.', set: 'lena_callada', then: [{ who: 'aldric', text: 'Mejor. Ya casi no me queda sitio.' }] }] },
     { who: 'aldric', text: 'Si bajas, la pierdo otra vez. Si la dejas, subirá a por todos. Llevo doce años sentado encima de esa puerta para no tener que elegir.', pick: [
       { text: 'Entonces elegiré yo.', then: [{ who: 'aldric', text: 'Hazlo deprisa. Y llámala Ena. Le gusta que la llamen.' }] },
       { text: 'Baja conmigo.', then: [{ who: 'aldric', text: 'No puedo. Si me levanto de aquí, sale. Es lo único que he hecho bien en doce años: pesar.' }] }] },
@@ -124,6 +127,11 @@ export const SCENES: Record<string, Line[]> = {
   final: [
     { who: 'ena', text: 'Hacía frío y luego ya no. Nadie me preguntó si quería volver.' },
     { who: 'ena', text: '¿Padre está arriba? No le digas que me has visto así. Dile que me estaba peinando.' },
+    { who: 'ena', if: 'casa', text: '¿Llegó la leña? La mandé con Anselmo y le dije que no se lo contara a nadie.', pick: [
+      { text: 'Llegó. Pasaron el invierno.', then: [{ who: 'ena', text: 'Entonces sirvió. Qué bien. Qué bien.' }] },
+      { text: 'Hay una niña que se llama Nela.', then: [{ who: 'ena', text: 'No la conozco. ¿Tiene mantas?' }] }] },
+    { who: 'ena', if: 'lena_dicha', text: 'Se lo has contado a padre. Ya no le oigo dar vueltas ahí arriba.' },
+    { who: 'ena', if: 'lena_callada', text: 'Padre sigue dando vueltas. Cuando busca a quién echarle la culpa, anda así.' },
     { who: 'ciervo', text: 'Si prestas tu voz, el fuego se duerme. Seguiremos aquí, y algún día alguien te tendrá que relevar.' },
     { who: 'bestia', text: 'Si lo apagas, no quedará nada que guardar. Ni ceniza ni nosotros.' },
     { who: 'ena', text: 'Me da igual cuál. Pero hoy.', pick: [
@@ -182,6 +190,8 @@ export const ENDINGS: Record<'dormir' | 'apagar', Act> = {
   dormir: { act: 'La Brasa duerme', title: 'La nueva Voz', text: 'En primavera los ciervos bajan hasta las casas. A veces te callas a mitad de una frase, y en Aliso ya saben esperar.' },
   apagar: { act: 'La Brasa se apaga', title: 'La isla a solas', text: 'La ceniza se les cae a los soldados como barro seco. En Aliso discuten a gritos por una linde. Berta dice que así suena la paz.' },
 };
+/** What becomes of Aldric, if he was told about the firewood. */
+export const WOODCUTTER = 'Al alba aparecen haces de leña en las puertas de quien no puede cortarla. Aldric no llama nunca.';
 /** What the journal and the corner of the screen say of each step. */
 export interface StepText { act: number; title: string; hint: string; note: string }
 export const STEPS = {

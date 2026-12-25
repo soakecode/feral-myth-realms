@@ -166,6 +166,7 @@ export class Card {
   private t = 0;
   private frames = 0;
   private life = 0;
+  private wait = 0.8;
   private done: (() => void) | null = null;
 
   constructor(root: HTMLElement, private readonly sound: Sound) {
@@ -179,10 +180,10 @@ export class Card {
 
   get on() { return this.done !== null; }
 
-  show(o: { act: string; title: string; text: string }, done: () => void): void {
+  show(o: { act: string; title: string; text: string; /** A sheet of paper held in the hand, for as long as it takes to read. */ page?: boolean }, done: () => void): void {
     const before = this.done;
     this.done = before ? () => { before(); done(); } : done; // a card replaced on screen still reports back
-    this.t = 0; this.frames = 0; this.life = Math.min(9, 2.2 + 0.045 * o.text.length);
+    this.t = 0; this.frames = 0; this.life = o.page ? Infinity : Math.min(9, 2.2 + 0.045 * o.text.length); this.wait = o.page ? 0.3 : 0.8; this.wrap.classList.toggle('page', !!o.page);
     this.wrap.classList.remove('ready');
     this.act.textContent = o.act; this.title.textContent = o.title; this.text.textContent = o.text;
     this.wrap.classList.add('on');
@@ -192,13 +193,13 @@ export class Card {
   update(real: number, keys: Keys): void {
     if (!this.done) return;
     this.t += real;
-    if (this.t >= 0.8) this.wrap.classList.add('ready');
+    if (this.t >= this.wait) this.wrap.classList.add('ready');
     if (this.frames++ === 0) return;
     if (this.t >= this.life) this.end();
     else if (any(keys, 'KeyE', 'Space', 'Enter', 'NumpadEnter', 'M0', 'Escape')) this.skip();
   }
 
-  private skip() { if (this.t >= 0.8) this.end(); }
+  private skip() { if (this.t >= this.wait) this.end(); }
 
   private end() {
     const done = this.done;

@@ -1,7 +1,7 @@
 import './story.css';
 
 export interface Step { title: string; text: string; state: 'now' | 'done' }
-export interface JournalData { acts: Array<{ name: string; steps: Step[] }>; echoes: Array<{ title: string; text: string | null; place: string }>; voices: Array<{ name: string; text: string; got: boolean }>; people: Array<{ name: string; text: string }> }
+export interface JournalData { acts: Array<{ name: string; steps: Step[] }>; echoes: Array<{ title: string; text: string | null; place: string }>; voices: Array<{ name: string; text: string; got: boolean }>; people: Array<{ name: string; text: string }>; errands: Array<{ id: string; title: string; who: string; text: string; state: 'now' | 'done'; on: boolean }>; follow: (id: string) => void }
 
 export interface ArmsItem {
   id: string; name: string; text: string; icon: string /* svg path 24x24, stroke */; owned: boolean; equipped: boolean; level: number; max: number;
@@ -79,6 +79,20 @@ function story(d: JournalData): Node[] {
   });
 }
 
+function errands(d: JournalData): Node[] {
+  if (!d.errands.length) return [el('p', '', 'Nadie te ha pedido nada todavía. En los pueblos libres siempre hay quien necesita una mano.')];
+  const list = el('ol', 'j-steps');
+  for (const s of d.errands) {
+    const li = el('li', `j-step j-${s.on ? 'now' : s.state === 'done' ? 'done' : 'wait'}`), mark = el('span', 'j-mark'), body = el('div');
+    mark.setAttribute('aria-hidden', 'true');
+    if (s.state === 'done') mark.append(icon(CHECK, 'j-check'));
+    body.append(el('b', '', s.title), el('p', '', s.text), el('span', 't-live', s.state === 'done' ? 'Completado' : 'En curso'));
+    if (s.state === 'now' && !s.on) body.append(button('j-follow', `f-${s.id}`, 'Seguir este encargo', () => d.follow(s.id)));
+    li.append(mark, body); list.append(li);
+  }
+  return [list];
+}
+
 function echoes(d: JournalData): Node[] {
   const list = el('ol', 'j-echoes');
   for (const e of d.echoes) {
@@ -112,7 +126,7 @@ export function journal(host: HTMLElement, d: JournalData, close: () => void): v
     tab = i;
     tabs.forEach((t, j) => { t.setAttribute('aria-selected', String(i === j)); t.tabIndex = i === j ? 0 : -1; views[j].hidden = i !== j; });
   };
-  ([['Historia', story], ['Ecos', echoes], ['Gente y voces', folk]] as const).forEach(([name, fill], i) => {
+  ([['Historia', story], ['Encargos', errands], ['Ecos', echoes], ['Gente y voces', folk]] as const).forEach(([name, fill], i) => {
     const t = button('j-tab', `tab${i}`, name, () => choose(i)), v = el('div', 'j-view');
     t.id = `j-tab-${i}`; t.setAttribute('role', 'tab'); t.setAttribute('aria-controls', `j-view-${i}`);
     v.id = `j-view-${i}`; v.dataset.s = v.id; v.dataset.k = v.id; v.tabIndex = 0; v.setAttribute('role', 'tabpanel'); v.setAttribute('aria-labelledby', t.id);

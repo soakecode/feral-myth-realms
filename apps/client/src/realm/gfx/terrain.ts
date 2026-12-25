@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { RES, type WorldData } from '../world/layout.js';
+import { CELL, RES, SIZE, type WorldData } from '../world/layout.js';
 import { material, U } from './glsl.js';
 import type { View } from './view.js';
 
@@ -26,10 +26,22 @@ export function uploadWorld(w: WorldData) {
   U.uHeight.value = h; U.uNormalMap.value = n; U.uSplat.value = s;
 }
 
+/** Sends a patch of the wear map again, once it has been sent whole. */
+export function retouch(gl: T.WebGLRenderer, x: number, z: number, r: number) {
+  const t = U.uNormalMap.value as T.DataTexture | null, i = Math.round((x + SIZE / 2) / CELL), j = Math.round((z + SIZE / 2) / CELL), n = Math.ceil(r / CELL), a = Math.max(0, i - n), b = Math.min(RES - 1, i + n); if (!t) return;
+  if ((gl.properties.get(t) as { __version?: number }).__version !== t.version && !t.updateRanges.length) return; for (let k = Math.max(0, j - n); k <= Math.min(RES - 1, j + n); k++) t.addUpdateRange((k * RES + a) * 4, (b - a + 1) * 4); t.needsUpdate = true;
+}
+
 export class Terrain {
   private readonly parts: T.Mesh[] = [];
+  /**
+   * The same ground twice. Told the number of covers from outside, the compiler cannot write each of them out: it is built in half the time, and
+   * that is the one the game starts with. Written out it is drawn sooner, so it takes over as soon as the driver has it.
+   */
+  private readonly make: (lays: string) => T.ShaderMaterial;
+  async refine(view: View) { const old = this.parts[0].material as T.ShaderMaterial, fine = this.make('8'); await view.build(fine, this.parts[0]); for (const m of this.parts) m.material = fine; old.dispose(); }
   constructor(view: View) {
-    const mat = material({
+    this.make = (lays) => material({ side: T.DoubleSide, defines: { LAYS: lays },
       vert: /* glsl */ `
 in vec3 aGrid;out vec3 vP;out float vD;
 void main(){
@@ -52,67 +64,94 @@ void main(){
       frag: MEADOW + /* glsl */ `
 in vec3 vP;in float vD;uniform sampler2DArray uAlb,uNrm;
 vec4 A;vec4 M;
+// which tile each cover is and how often it repeats, from the one at the bottom up
+uniform int uLays;const vec2 LAY[8]=vec2[8](vec2(0.,.38),vec2(15.,.55),vec2(13.,.46),vec2(3.,.4),vec2(14.,.37),vec2(5.,.36),vec2(14.,.42),vec2(11.,.19));
 /** Slope left on a puddle by the drops that have just fallen in it. */
 vec2 drops(vec2 p){
   vec2 s=vec2(0.);
-  for(int k=0;k<2;k++){vec2 q=p*(2.3+float(k)*1.1)+float(k)*7.3,c=floor(q),f=fract(q)-.5;float h=fract(sin(dot(c,vec2(41.3,289.1)))*43758.5),t=fract(uTime*(1.1+h*.5)+h*13.);
+  for(int k=0;k<LAYS/4;k++){vec2 q=p*(2.3+float(k)*1.1)+float(k)*7.3,c=floor(q),f=fract(q)-.5;float h=fract(sin(dot(c,vec2(41.3,289.1)))*43758.5),t=fract(uTime*(1.1+h*.5)+h*13.);
     vec2 o=f-(vec2(fract(h*91.),fract(h*57.))-.5)*.5;float d=length(o),w=d-t*.45;s+=o/max(d,.01)*sin(w*42.)*exp(-w*w*260.)*(1.-t);}
   return s;
 }
-void lay(float l,vec2 uv,vec2 dx,vec2 dy,float w,vec3 tint,float ov,mat2 r){
-  vec4 a=textureGrad(uAlb,vec3(uv,l),dx,dy),m=textureGrad(uNrm,vec3(uv,l),dx,dy);
-  float k=ov>=1.?1.:smoothstep(0.,1.,sat(w*2.2-1.+a.a*1.2-A.a*.55)*1.0);
-  k=ov>=1.?1.:max(mix(k,smoothstep(.08,.92,w),smoothstep(26.,72.,vD)),smoothstep(.8,1.,w)); // from afar the relief of a tile would show as a grid
-  a.rgb*=a.rgb*tint;m.xy=(m.xy*2.-1.)*r;
-  A=mix(A,a,k);M=mix(M,m,k);
+// A tile is laid with one offset here and another there, as a slow noise says, so that no pebble turns up twice in a row.
+vec4 gO;float gF,gL;
+void tile(float l,float s,out vec4 a,out vec4 m){
+  vec2 uv=vP.xz*s;float q=gL+log2(s);a=m=vec4(0.);
+  if(gF<.999){a=textureLod(uAlb,vec3(uv+gO.xy,l),q);m=textureLod(uNrm,vec3(uv+gO.xy,l),q);}
+  if(gF>.001){vec4 b=textureLod(uAlb,vec3(uv+gO.zw,l),q),n=textureLod(uNrm,vec3(uv+gO.zw,l),q);float k=gF>.999?1.:smoothstep(.2,.8,gF+(b.a-a.a)*.6);a=mix(a,b,k);m=mix(m,n,k);}
 }
+/** Rock laid from the side its face looks to: colour and height, shade and gloss, and slope. */
+vec4 rC;vec2 rR;vec3 rB;
+void slab(vec2 u,float q,float w,vec3 X,vec3 Y){if(w<=0.)return;vec4 t=textureLod(uAlb,vec3(u,2.),q),m=textureLod(uNrm,vec3(u,2.),q);rC+=vec4(t.rgb*t.rgb,t.a)*w;rR+=m.zw*w;m.xy=m.xy*2.-1.;rB+=(X*m.x+Y*m.y)*w;}
+void stone(vec3 b,float s,float w){vec3 q=vP*s+s*37.;float l=gL+log2(s);b=max(b-.12,0.);b*=w/(b.x+b.y+b.z);slab(q.zy,l,b.x,vec3(0.,0.,1.),vec3(0.,1.,0.));slab(q.xz,l,b.y,vec3(1.,0.,0.),vec3(0.,0.,1.));slab(q.xy,l,b.z,vec3(1.,0.,0.),vec3(0.,1.,0.));}
 void main(){
   vec4 nt=texture(uNormalMap,worldUV(vP.xz)),sp=texture(uSplat,worldUV(vP.xz));
   vec3 n;n.xz=nt.rg*2.-1.;n.y=sqrt(max(.02,1.-dot(n.xz,n.xz)));
   vec4 nz=texture(uNoise,vP.xz*.0105);float nf=texture(uNoise,vP.xz*.07).r;
   float h=vP.y,ny=n.y+(nz.r-.5)*.16;
   float rock=smoothstep(.845,.72,ny),sand=smoothstep(3.6,1.5,h+(nz.r-.5)*3.),snow=smoothstep(212.,262.,h+(nz.r-.5)*70.)*smoothstep(.62,.8,n.y+(nf-.5)*.15);
-  float dirt=max(sp.r,sp.a*smoothstep(.25,.6,nf*.55+nz.g*.5));
-  vec2 uv=vP.xz*.38,dx=dFdx(uv),dy=dFdy(uv);
+  // detail between the short side of a pixel lying on the ground and its long one: the frames put together make up for the rest
+  vec3 px=dFdx(vP),py=dFdy(vP);float long2=max(dot(px,px),dot(py,py));gL=log2(float(textureSize(uAlb,0).x))+.5*log2(long2)-min(1.3,.42*log2(long2/max(length(cross(px,py)),1e-9)))+uKeen;
+  {float v=nz.b*9.+nf*.35,i=floor(v);gF=smoothstep(.36,.64,v-i);gO=fract(sin(vec4(i,i,i+1.,i+1.)*vec4(12.9,78.2,12.9,78.2))*43758.5);}
   vec3 md=meadow(vP.xz);
-  const mat2 I=mat2(1.);
-  vec4 g=textureGrad(uAlb,vec3(uv,0.),dx,dy);M=textureGrad(uNrm,vec3(uv,0.),dx,dy);M.xy=M.xy*2.-1.;
-  float gl=dot(g.rgb,vec3(.4,.5,.1))*2.9;A=vec4(md*gl*gl*1.35,g.a);
-  if(sp.g>.03)lay(1.,uv*1.2+.3,dx*1.2,dy*1.2,sp.g*.9,vec3(.62,.74,.6),0.,I);
-  if(dirt>.03){lay(3.,uv*1.15,dx*1.15,dy*1.15,dirt,vec3(1.),0.,I);float dl=dot(A.rgb,vec3(.3,.5,.2));A.rgb=mix(A.rgb,mix(vec3(dl),A.rgb,.38)*vec3(1.12,.98,.8)+vec3(.016,.012,.007),sat(dirt*1.4));}
-  if(sand>.02)lay(11.,uv*.5,dx*.5,dy*.5,sand,mix(vec3(1.),vec3(.45,.42,.4),smoothstep(1.1,.2,h)),0.,I);
-  vec3 p=n;p.xz+=M.xy*(vD<160.?.85:.4);
+  // what feet, wheels and masons have done: bare earth, two ruts with grass left between them, cobbles, sown land
+  float worn=1.-nt.a,rag=(nf-.5)*.6+(nz.g-.5)*.5,lat=(sp.b*255.-128.)*.05,crop=smoothstep(.76,.9,sp.b)*step(sp.r,.02);
+  float track=smoothstep(.2,.62,sp.r+rag*.45),wheel=1.-smoothstep(.12,.46,abs(abs(lat)-.84+rag*.12)),mane=(1.-smoothstep(.1,.5,abs(lat)+rag*.55))*smoothstep(.34,.52,nz.r)*track;
+  float soil=max(track*(1.-.9*mane),smoothstep(.16,.4,worn+rag*.3)),pave=smoothstep(.62,.8,worn+rag*.14),wood=sp.g*(1.-soil)*(1.-sand);
+  float lush=smoothstep(.5,.66,nz.a*.7+nf*.3),W[8];vec3 H[8]; // how much of each cover there is here, and its colour
+  W[0]=wood<.97&&soil<.97?1.:0.;H[0]=vec3(1.);
+  W[1]=vD<140.?max((1.-soil)*lush*.62,wood*lush*.9):0.;H[1]=vec3(.92,.95,.8);
+  W[2]=wood*(1.-.72*lush);H[2]=vec3(1.28,1.2,1.1)*(.75+.5*nz.r);
+  W[3]=soil;H[3]=mix(vec3(.98,1.06,1.1),vec3(.82,.87,.9),wheel*track);
+  W[4]=soil*(1.-pave)*max(track*(.35+.4*wheel),smoothstep(.52,.66,nz.r)*.72);H[4]=vec3(1.12,1.08,1.);
+  W[5]=pave;H[5]=vec3(1.12,1.06,.98);
+  W[6]=smoothstep(1.1,2.2,h+rag)*smoothstep(4.2,2.8,h+rag*2.)*.8;H[6]=vec3(.98,.96,.95);
+  W[7]=sand;H[7]=mix(vec3(1.),vec3(.45,.42,.4),smoothstep(1.1,.2,h));
+  A=vec4(md,.4);M=vec4(0.,0.,.9,.9);
+  for(int i=0;i<LAYS;i++){
+    float w=W[i];if(w<.02)continue;vec4 a,m;tile(LAY[i].x,LAY[i].y,a,m);m.xy=m.xy*2.-1.;
+    if(i==0){float gl=dot(a.rgb,vec3(.4,.5,.1))*2.9;A=vec4(md*gl*gl*mix(.85,1.35,smoothstep(14.,40.,vD)),a.a);M=m;}
+    else{ // it settles first where the one below is lowest; from afar the relief of a tile would show as a grid
+      float k=smoothstep(0.,1.,sat(w*2.2-1.+a.a*1.2-A.a*.55));k=max(mix(k,smoothstep(.08,.92,w),smoothstep(26.,72.,vD)),smoothstep(.8,1.,w));
+      a.rgb*=a.rgb*H[i];A=mix(A,a,k);M=mix(M,m,k);
+    }
+  }
+  if(vD>40.)A.rgb=mix(A.rgb,vec3(.052,.078,.022),wood*.62*smoothstep(40.,82.,vD)); // beyond the last fern, the colour of all of them
+  if(crop>.01){float r=sin(dot(vP.xz,vec2(.955,-.295))*7.)*.5+.5;A.rgb=mix(A.rgb,mix(vec3(.13,.082,.038),vec3(.34,.235,.075),smoothstep(8.,30.,vD)*(.6+.4*r)+.12*r)*(.55+.9*A.a),crop);}
+  vec3 p=n;p.xz+=M.xy*(vD<160.?.85:.4);float mot=nz.r;
   if(rock>.02){
-    vec4 A0=A,M0=M;vec3 b=pow(abs(n),vec3(5.));b/=b.x+b.y+b.z;
-    vec3 q=vP*.17;vec3 c=vec3(0.);vec2 r=vec2(0.);vec3 bump=vec3(0.);float hh=0.;
-    if(b.x>.12){vec2 u=q.zy;vec2 a=dFdx(u),d=dFdy(u);vec4 t=textureGrad(uAlb,vec3(u,2.),a,d),m=textureGrad(uNrm,vec3(u,2.),a,d);c+=t.rgb*t.rgb*b.x;r+=m.zw*b.x;hh+=t.a*b.x;m.xy=m.xy*2.-1.;bump+=vec3(0.,m.y,m.x)*b.x;}
-    if(b.y>.12){vec2 u=q.xz;vec2 a=dFdx(u),d=dFdy(u);vec4 t=textureGrad(uAlb,vec3(u,2.),a,d),m=textureGrad(uNrm,vec3(u,2.),a,d);c+=t.rgb*t.rgb*b.y;r+=m.zw*b.y;hh+=t.a*b.y;m.xy=m.xy*2.-1.;bump+=vec3(m.x,0.,m.y)*b.y;}
-    if(b.z>.12){vec2 u=q.xy;vec2 a=dFdx(u),d=dFdy(u);vec4 t=textureGrad(uAlb,vec3(u,2.),a,d),m=textureGrad(uNrm,vec3(u,2.),a,d);c+=t.rgb*t.rgb*b.z;r+=m.zw*b.z;hh+=t.a*b.z;m.xy=m.xy*2.-1.;bump+=vec3(m.x,m.y,0.)*b.z;}
+    vec3 b=pow(abs(n),vec3(5.));b/=b.x+b.y+b.z;
+    // the same stone in three sizes, each four times the last, so that a crag across the valley has as much to it as the one at hand
+    float far=clamp(log2(max(vD,1.)/14.)*.5,0.,2.),i0=min(floor(far),1.),f0=smoothstep(.35,1.,far-i0);rC=vec4(0.);rR=vec2(0.);rB=vec3(0.);
+    if(f0<.99)stone(b,.17*exp2(-2.*i0),1.-f0);if(f0>.01)stone(b,.0425*exp2(-2.*i0),f0);
+    vec3 c=rC.rgb,bump=rB;vec2 r=rR;float hh=rC.a;
     float strata=.8+.36*texture(uNoise,vec2(vP.x*.002+vP.z*.002,vP.y*.034)).r;
     c=mix(vec3(dot(c,vec3(.3,.5,.2))),c,.6)*strata*mix(vec3(.74,.71,.66),vec3(.56,.6,.66),smoothstep(30.,190.,h))*(.62+.7*texture(uNoise,vP.xz*.0031).g);
     c=mix(c,md*.8,smoothstep(.62,.8,n.y)*smoothstep(170.,60.,h)*.55*nz.g*1.6);
     float k=smoothstep(.2,.8,rock+(hh-.5)*.5);
-    A.rgb=mix(A.rgb,c,k);M.zw=mix(M.zw,r,k);p=mix(p,n+bump*1.25,k);
+    A.rgb=mix(A.rgb,c,k);M.zw=mix(M.zw,r,k);p=mix(p,n+bump*1.25,k);mot=mix(mot,texture(uNoise,vec2((vP.x+vP.z)*.0074,vP.y*.0105)).r,k);
   }
   if(snow>.01){float k=smoothstep(.25,.75,snow+(nf-.5)*.4);A.rgb=mix(A.rgb,vec3(.74,.79,.87),k);p=mix(p,n+vec3(M.x,0.,M.y)*.15,k*.85);M.z=mix(M.z,.55,k);}
   p=normalize(p);
-  A.rgb*=.86+.34*nz.r;
-  float cav=nt.b*2.;float ao=mix(M.w,1.,.35)*clamp(cav,.45,1.15);
+  A.rgb*=.86+.34*mot;
+  float cav=nt.b*2.;float ao=mix(M.w,1.,.35)*clamp(cav,.45,1.15)*(1.-.22*wheel*track);
   A.rgb*=mix(1.,clamp(cav,.7,1.2),.6);
   float wet=smoothstep(1.,.05,h)*step(-.5,h);
   float pud=0.;if(uAir.z>.25&&vD<120.){ // water gathers where the ground is level
-    float k=smoothstep(.25,.95,uAir.z)*smoothstep(.982,.997,n.y)*smoothstep(.475,.415,texture(uNoise,vP.xz*.034).g+(1.-sat(dirt*1.6))*.1+(M.w-.7)*-.12)*(1.-sand)*(1.-snow)*smoothstep(120.,70.,vD);
+    float low=texture(uNoise,vP.xz*.034).g*.66+texture(uNoise,vP.xz*.123).g*.34+(1.-sat(soil*1.6))*.13-wheel*track*.07+(M.w-.7)*-.12,k=smoothstep(.25,.95,uAir.z)*smoothstep(.982,.997,n.y)*(1.-sand)*(1.-snow)*smoothstep(120.,70.,vD);
+    A.rgb*=1.-.34*k*smoothstep(.53,.45,low);k*=smoothstep(.462,.418,low); // round each of them the earth is dark with damp
     if(k>.01){vec2 r=uAir.y>.05&&vD<16.?drops(vP.xz)*uAir.y*smoothstep(16.,5.,vD)*.5:vec2(0.);p=normalize(mix(p,normalize(vec3(r.x,1.,r.y)),k));A.rgb*=1.-.4*k;pud=k;M.z=mix(M.z,.05,k);ao=mix(ao,1.,k);wet=max(wet,k);}
   }
   float sh=shadowAt(vP,n);
   float canopy=1.-sp.g*.62*smoothstep(60.,150.,vD);
-  vec3 c=light(A.rgb*mix(1.,.55,wet),p,vP,mix(M.z,min(M.z,.28),wet*.8),0.,ao*mix(canopy,1.,.3),0.,sh*canopy);
-  if(pud>0.){vec3 v=normalize(vP-cameraPosition),r=reflect(v,p);c+=skyBase(normalize(vec3(r.x,abs(r.y)+.02,r.z)))*pud*(.1+.5*pow(1.-sat(-v.y),4.));}
+  vec3 c=light(A.rgb*mix(1.,.55,wet),p,vP,mix(M.z,min(M.z,.28),wet*.8),0.,ao*mix(canopy,1.,.3),.75*(1.-soil)*(1.-sand)*(1.-rock)*(1.-snow)*(1.-max(crop,wet)),sh*canopy); // grass takes the light as leaves do, without a sheen
+  if(pud>0.){vec3 v=normalize(vP-cameraPosition),r=reflect(v,p);r.y=abs(r.y)+.01;float woods=.07+.24*texture(uNoise,normalize(r.xz+1e-5)*.31+vP.xz*.0011).r; // low down they mirror whatever stands beyond, not the sky
+    c+=mix(uAmbient*vec3(.2,.23,.17)+uBounce*.12,skyBase(normalize(r)),smoothstep(woods-.025,woods+.05,r.y))*pud*(.06+.8*pow(1.-sat(-v.y),4.));}
   outColor=vec4(applyFog(c,vP),1.);
 }`,
-      uniforms: { uAlb: U.uAlb, uNrm: U.uNrm },
+      uniforms: { uAlb: U.uAlb, uNrm: U.uNrm, uLays: { value: 8 } },
     });
-    mat.side = T.DoubleSide;
+    const mat = this.make('uLays');
     // a complete patch underfoot, then four quadrants of rings that can be culled
     for (const quad of [-1, 0, 1, 2, 3]) {
       const pos: number[] = [], idx: number[] = [], H = N / 2, hole = H / 2 - 2;
@@ -169,7 +208,7 @@ export class Water {
 /** What the camera saw last frame along a reflected ray; alpha says how much of it can be believed. */
 vec4 mirror(vec3 p,vec3 r,float d){
   if(uPastOn<.5)return vec4(0.);
-  float g=pow(110./(.3+d*.01),1./float(MIRROR)),b=0.,t=(.3+d*.01)*(.9+.2*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))));
+  float g=pow(110./(.3+d*.01),1./float(MIRROR)),b=0.,t=(.3+d*.01)*(.9+.2*DITHER);
   for(int i=0;i<MIRROR;i++){
     vec4 c=uPastVP*vec4(p+r*t,1.);vec2 u=c.xy/c.w*.5+.5;if(c.w<.2||u.x!=clamp(u.x,0.,1.)||u.y!=clamp(u.y,0.,1.))break;
     float z=textureLod(uPastZ,u,0.).r,k=c.w-z;

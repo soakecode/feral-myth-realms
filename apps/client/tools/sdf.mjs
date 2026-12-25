@@ -8,6 +8,8 @@ export const smooth = (a, b, x) => {
   const t = clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 };
+export const len2 = (a, b) => Math.sqrt(a * a + b * b);
+export const len3 = (a, b, c) => Math.sqrt(a * a + b * b + c * c);
 export const mix = (a, b, t) => a + (b - a) * t;
 
 const P = new Uint8Array(512);
@@ -52,14 +54,23 @@ export const cap = (a, b, ra, rb = ra) => {
   const f = (x, y, z) => {
     const px = x - a[0], py = y - a[1], pz = z - a[2];
     const h = clamp((px * bx + py * by + pz * bz) / bb, 0, 1);
-    return Math.hypot(px - bx * h, py - by * h, pz - bz * h) - mix(ra, rb, h);
+    return len3(px - bx * h, py - by * h, pz - bz * h) - mix(ra, rb, h);
   };
   return { f, c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], R: Math.sqrt(bb) / 2 + Math.max(ra, rb) };
 };
+/** A tapered limb, `flat` times as deep as it is wide. */
+export const limb = (a, b, ra, rb, flat = 1) => {
+  const bx = (b[0] - a[0]) * flat, by = b[1] - a[1], bz = b[2] - a[2], bb = bx * bx + by * by + bz * bz;
+  const f = (x, y, z) => {
+    const px = (x - a[0]) * flat, py = y - a[1], pz = z - a[2], h = clamp((px * bx + py * by + pz * bz) / bb, 0, 1), qx = px - bx * h, qy = py - by * h, qz = pz - bz * h, l = len3(qx, qy, qz) || 1e-9;
+    return ((l - mix(ra, rb, h)) * l) / (len3(qx * flat, qy, qz) || 1e-9);
+  };
+  return { f, c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], R: len3(b[0] - a[0], by, bz) / 2 + Math.max(ra, rb) };
+};
 export const ell = (c, r, e) => ({
   f: framed(c, e, (x, y, z) => {
-    const k0 = Math.hypot(x / r[0], y / r[1], z / r[2]);
-    const k1 = Math.hypot(x / (r[0] * r[0]), y / (r[1] * r[1]), z / (r[2] * r[2]));
+    const k0 = len3(x / r[0], y / r[1], z / r[2]);
+    const k1 = len3(x / (r[0] * r[0]), y / (r[1] * r[1]), z / (r[2] * r[2]));
     return k1 < 1e-9 ? -Math.min(...r) : (k0 * (k0 - 1)) / k1;
   }),
   c, R: Math.max(...r),
@@ -67,79 +78,89 @@ export const ell = (c, r, e) => ({
 export const box = (c, h, r = 0.004, e) => ({
   f: framed(c, e, (x, y, z) => {
     const qx = Math.abs(x) - h[0] + r, qy = Math.abs(y) - h[1] + r, qz = Math.abs(z) - h[2] + r;
-    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - r;
+    return len3(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - r;
   }),
   c, R: Math.hypot(...h),
 });
 /** Ring around Y, elliptical radii rx/rz, tube half-height h and thickness t. */
 export const band = (c, rx, rz, h, t, e) => ({
   f: framed(c, e, (x, y, z) => {
-    const k = Math.hypot(x / rx, z / rz), d = Math.abs((k - 1) * Math.min(rx, rz)) - t, q = Math.abs(y) - h;
-    return Math.hypot(Math.max(d, 0), Math.max(q, 0)) + Math.min(Math.max(d, q), 0) - 0.003;
+    const k = len2(x / rx, z / rz), d = Math.abs((k - 1) * Math.min(rx, rz)) - t, q = Math.abs(y) - h;
+    return len2(Math.max(d, 0), Math.max(q, 0)) + Math.min(Math.max(d, q), 0) - 0.003;
   }),
-  c, R: Math.hypot(Math.max(rx, rz) + t, h),
+  c, R: len2(Math.max(rx, rz) + t, h),
 });
 /** Hollow cone-like garment between y0 (bottom) and y1 (top). */
 export const drape = (y0, y1, bot, top, t, o = {}) => ({
   f: (x, y, z) => {
     z -= o.z ?? 0;
-    const th = Math.atan2(x, z), k = clamp((y1 - y) / (y1 - y0), -0.2, 1.2), kk = Math.pow(Math.max(0, k), o.pow ?? 1);
-    const rx = mix(top[0], bot[0], kk), rz = mix(top[1], bot[1], kk);
-    const fold = (o.fold ?? 0.02) * Math.max(0, k) * (Math.sin(th * (o.n ?? 9) + noise(th * 2, y * 3, 4) * 1.6) + 0.45 * Math.sin(th * (o.n ?? 9) * 2.3 + 1.7));
-    const r = Math.hypot(x / rx, z / rz), d = Math.abs((r - 1) * Math.min(rx, rz) - fold) - t;
+    const th = Math.atan2(x, z), k = clamp((y1 - y) / (y1 - y0), -0.2, 1.2), kk = Math.pow(Math.max(0, k), o.pow ?? 1), n = o.n ?? 9, h = Math.round(n * 2.3), R = len2(x, z) || 1e-6;
+    const rx = mix(top[0], bot[0], kk), rz = mix(top[1], bot[1], kk), A = (o.fold ?? 0.02) * Math.max(0, k) * (1 + 0.5 * noise((x / R) * 1.7 + 9, y * 2, (z / R) * 1.7)), a = th * n + noise((x / R) * 1.4, y * 3, (z / R) * 1.4) * 1.9, b = th * h + 1.7;
+    // how steep the fold is: the cloth keeps its thickness on the way in and out
+    const s = (A * (n * Math.cos(a) + 0.45 * h * Math.cos(b))) / Math.max(0.06, R), r = len2(x / rx, z / rz), d = Math.abs((r - 1) * Math.min(rx, rz) - A * (Math.sin(a) + 0.45 * Math.sin(b))) / Math.sqrt(1 + s * s) - t;
     const hem = y0 + (o.rag ?? 0) * (noise(x * 14, 1, z * 14) + noise(x * 40, 5, z * 40) * 0.5);
     let q = Math.max(hem - y, y - y1);
     if (o.slit) q = Math.max(q, o.slit(x, y, z, th));
     return Math.max(d, q) * 0.8;
   },
-  c: [0, (y0 + y1) / 2, o.z ?? 0], R: Math.hypot((y1 - y0) / 2, Math.max(...bot, ...top) + 0.06) + 0.03,
+  c: [0, (y0 + y1) / 2, o.z ?? 0], R: len2((y1 - y0) / 2, Math.max(...bot, ...top) + 0.06) + 0.03,
 });
 /** Displace a primitive. */
 export const disp = (p, amp, fn) => ({ ...p, f: (x, y, z) => p.f(x, y, z) - amp * fn(x, y, z), R: p.R + Math.abs(amp) * 1.6 });
 export const furry = (p, amp = 0.012, s = 60) =>
   disp(p, amp, (x, y, z) => 0.6 * noise(x * s, y * s * 0.35, z * s) + 0.5 * noise(x * s * 0.4, y * s * 0.2, z * s * 0.4));
 export const cut = (p, fn) => ({ ...p, f: (x, y, z) => Math.max(p.f(x, y, z), fn(x, y, z)) });
+/** Creases of a whole garment: they belong to the group, so they are worked out once per point. */
+export const worn = (parts, amp, wave) => Object.assign([...parts], { amp, wave });
 export const shell = (p, t) => ({ ...p, f: (x, y, z) => Math.abs(p.f(x, y, z)) - t, R: p.R + t });
 
+const CELL = 0.07, REACH = 0.2;
 /**
  * A model is a list of groups: { k, mat, col, tint, parts:[prim & {bone, mirror, skin, col}] }.
- * Parts inside a group blend smoothly (radius k); groups are a hard union.
+ * Parts inside a group blend smoothly (radius k, or one of their own); groups are a hard union.
  */
 export class Model {
-  constructor() { this.groups = []; }
+  constructor() { this.groups = []; this.cells = new Map(); }
   add(o, ...parts) {
     const g = { k: 0, mat: 0, col: [0.5, 0.5, 0.5], tint: 0, bone: 'hips', mirror: false, ...o, parts: [] };
+    for (const p of parts) if (p.wave) { g.amp = p.amp; g.wave = p.wave; }
     for (const p of parts.flat()) {
       const q = { ...p, bone: p.bone ?? g.bone, mirror: p.mirror ?? g.mirror, skin: p.skin ?? g.skin };
       if (q.mirror) {
-        g.parts.push({ ...q, side: 1 });
+        q.side = 1; g.parts.push(q);
         g.parts.push({ ...q, side: -1, c: [-q.c[0], q.c[1], q.c[2]], f: (x, y, z) => q.f(-x, y, z) });
       } else g.parts.push({ ...q, side: 0 });
     }
-    this.groups.push(g);
+    g.K = g.parts.reduce((k, p) => Math.max(k, p.k ?? 0), g.k); this.groups.push(g); this.cells.clear();
     return this;
   }
   groupDist(g, x, y, z, lim) {
     let d = 1e9;
     for (const p of g.parts) {
-      const b = Math.hypot(x - p.c[0], y - p.c[1], z - p.c[2]) - p.R;
-      if (b > Math.min(d, lim) + g.k) { if (b < d) d = Math.max(Math.min(d, b + 0.02), Math.min(d, b)); continue; }
-      const v = p.f(x, y, z);
-      if (g.k > 0 && d < 1e8) {
-        const h = Math.max(g.k - Math.abs(d - v), 0) / g.k;
-        d = Math.min(d, v) - (h * h * h * g.k) / 6;
+      const b = len3(x - p.c[0], y - p.c[1], z - p.c[2]) - p.R;
+      if (b > Math.min(d, lim) + g.K) { if (b < d) d = Math.max(Math.min(d, b + 0.02), Math.min(d, b)); continue; }
+      const v = p.f(x, y, z), k = p.k ?? g.k;
+      if (k > 0 && d < 1e8) {
+        const h = Math.max(k - Math.abs(d - v), 0) / k;
+        d = Math.min(d, v) - (h * h * h * k) / 6;
       } else d = Math.min(d, v);
     }
-    return d;
+    return g.wave ? d - g.amp * (d < 0.03 && d > -0.03 ? g.wave(x, y, z) : 1) : d;
   }
+  /** Only what can matter around a point: the groups with a part within reach of its cell. */
+  around(x, y, z) {
+    const i = Math.floor(x / CELL) + 128, j = Math.floor(y / CELL) + 128, k = Math.floor(z / CELL) + 128, key = (i * 256 + j) * 256 + k; let L = this.cells.get(key); if (L) return L; L = [];
+    const X = (i - 127.5) * CELL, Y = (j - 127.5) * CELL, Z = (k - 127.5) * CELL; for (const g of this.groups) { const parts = g.parts.filter((p) => len3(X - p.c[0], Y - p.c[1], Z - p.c[2]) - p.R < REACH + CELL * 0.87 + g.K + (g.amp ?? 0) * 1.5); if (parts.length) L.push(parts.length === g.parts.length ? g : { ...g, parts }); } this.cells.set(key, L); return L;
+  }
+  /** Distance to the surface; beyond `REACH` it only says that it is far. */
   dist(x, y, z) {
-    let d = 1e9;
-    for (const g of this.groups) d = Math.min(d, this.groupDist(g, x, y, z, d));
+    let d = REACH;
+    for (const g of this.around(x, y, z)) d = Math.min(d, this.groupDist(g, x, y, z, d));
     return d;
   }
   winner(x, y, z) {
     let d = 1e9, w = null;
-    for (const g of this.groups) {
+    for (const g of this.around(x, y, z)) {
       const v = this.groupDist(g, x, y, z, 1e9);
       if (v < d - 1e-6) { d = v; w = g; }
     }
@@ -198,7 +219,7 @@ export async function bake(model, { min, max, cell, tris, lod, ao = 0.16, wear =
   const nV = hi.pos.length / 3, nor = new Float32Array(nV * 3), e = cell * 0.6;
   const grad = (x, y, z, h = e) => {
     const gx = model.dist(x + h, y, z) - model.dist(x - h, y, z), gy = model.dist(x, y + h, z) - model.dist(x, y - h, z), gz = model.dist(x, y, z + h) - model.dist(x, y, z - h);
-    const l = Math.hypot(gx, gy, gz) || 1;
+    const l = len3(gx, gy, gz) || 1;
     return [gx / l, gy / l, gz / l];
   };
   for (let i = 0; i < nV; i++) nor.set(grad(hi.pos[i * 3], hi.pos[i * 3 + 1], hi.pos[i * 3 + 2]), i * 3);

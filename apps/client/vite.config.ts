@@ -44,7 +44,7 @@ export default defineConfig({
       workbox: {
         // Everything the game needs, so that later visits work offline.
         globPatterns: ['index.html', 'assets/*.{js,css}', 'realm/*'],
-        maximumFileSizeToCacheInBytes: 2 * 1024 * 1024,
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,

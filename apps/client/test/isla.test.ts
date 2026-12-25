@@ -4,7 +4,7 @@ import { dread, relief } from '../src/realm/game/tactics';
 import { SPECS } from '../src/realm/game/defs';
 import { SHOUTS } from '../src/realm/game/voice';
 import { follow, WEATHER, type Sort } from '../src/realm/game/weather';
-import { antlers, deer } from '../src/realm/gfx/deer';
+import { antlers } from '../src/realm/gfx/deer';
 
 const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 const sorts = Object.keys(WEATHER) as Sort[];
@@ -35,11 +35,11 @@ describe('el mando', () => {
   it('cada botón se explica una vez', () => { expect(new Set(PAD_KEYS.map(([k]) => k)).size).toBe(PAD_KEYS.length); });
 });
 
-describe('los ciervos', () => {
-  it('la malla está entera y apoya en el suelo', () => {
-    for (const g of [deer().full, deer(true).low, antlers().full]) {
+describe('la cornamenta', () => {
+  it('la malla está entera y nace en la cabeza', () => {
+    for (const g of [antlers().full, antlers().low]) {
       const p = g.getAttribute('position'), n = p.count, ix = g.index!, w = g.getAttribute('aW'), b = g.getAttribute('aB'); for (let i = 0; i < ix.count; i++) expect(ix.getX(i)).toBeLessThan(n); let low = 9;
-      for (let i = 0; i < n; i++) { low = Math.min(low, p.getY(i)); for (const v of [p.getX(i), p.getY(i), p.getZ(i)]) expect(Number.isFinite(v)).toBe(true); expect(w.getX(i) + w.getY(i)).toBeCloseTo(1, 1); expect(Math.max(b.getX(i), b.getY(i))).toBeLessThan(19); } if (g !== null && low < 1) expect(Math.abs(low)).toBeLessThan(0.05);
+      for (let i = 0; i < n; i++) { low = Math.min(low, p.getY(i)); for (const v of [p.getX(i), p.getY(i), p.getZ(i)]) expect(Number.isFinite(v)).toBe(true); expect(w.getX(i) + w.getY(i)).toBeCloseTo(1, 1); expect(Math.max(b.array[i * 4], b.array[i * 4 + 1])).toBe(4); } expect(low).toBeGreaterThan(1.45);
     }
   });
 });

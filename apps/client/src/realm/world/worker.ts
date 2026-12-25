@@ -3,7 +3,7 @@ import type { WorldData } from './layout.js';
 import { makeDetail, makeNoise } from './patterns.js';
 
 /** Bump whenever the generator changes: older islands are then discarded. */
-const KEY = 'isla-4';
+const KEY = 'isla-5';
 const post = (m: unknown, t: Transferable[] = []) => (self as unknown as Worker).postMessage(m, t);
 type Kept = { world: WorldData; detail: Uint8Array; noise: Uint8Array };
 const db = () => new Promise<IDBDatabase>((ok, no) => { const r = indexedDB.open('fmr-realm', 1); r.onupgradeneeded = () => r.result.createObjectStore('world'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });

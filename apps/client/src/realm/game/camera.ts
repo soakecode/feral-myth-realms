@@ -4,6 +4,7 @@ import { GUNS } from './guns.js';
 import type { Hero } from './hero.js';
 import { damp, ease, Spring, trail, waver } from './motion.js';
 import { angle, clamp, type Unit } from './unit.js';
+import { U } from '../gfx/glsl.js';
 import { len, len3 } from '../world/metric.js';
 
 /** Whose eyes: behind the hero, the hero's own, or those of whoever faces the hero. */
@@ -13,6 +14,8 @@ type Framing = Eye | 'scene';
 /** A framing without roll: that is added at the end, together with the shake. */
 class Shot { x = 0; y = 0; z = 0; yaw = 0; pitch = 0; fov = 62; }
 
+/** Nearest thing the lens shows, seen from outside and from within the head, and the air it keeps around it. */
+const NEAR = 0.2, CLOSE = 0.045, BODY = 0.24;
 /** Seconds a change of view takes. */
 const SPAN = { shoulder: 0.42, around: 0.72, scope: 0.12, scene: 0.5 };
 const EYE = 1.66, GRIP = 0.3;
@@ -32,7 +35,7 @@ export class Rig {
   readonly sight = { o: new T.Vector3(), d: new T.Vector3(0, 0, 1), skip: 0 };
   /** Metres to whatever the reticle rests on. */
   range = 30;
-  /** The view has arrived in the hero's head. */ inside = false;
+  /** The view has arrived in the hero's head. */ inside = false; /** How far ahead of the feet the eyes are. */ lead = 0.16;
   /** 0 to 1 as the hands come up after arriving. */ hands = 1;
   /** Metres from the lens to the hero's head. */ gap = 3;
   /** Where the lens looks. */ heading = Math.PI;
@@ -47,7 +50,7 @@ export class Rig {
   private boom = 3.2; private side = 0.5; private low = 0; private bob = 0; private lean = 0; private turned = 0; private clock = 0;
   private readonly nod = new Spring(170, 17); private readonly sway = new Spring(170, 17);
   private readonly seat = new T.Vector3(); private seated = false; private flank = 1; private scan = 0; private unseen = 0;
-  private star: Unit | null = null; private on = false; private t = 0; private end = 0; private wait = 0; private bearing = 0; private readonly spot = { x: 0, z: 0 };
+  private star: Unit | null = null; private on = false; private t = 0; private end = 0; private wait = 0; private bearing = 0;
 
   constructor(private readonly g: Game, private readonly h: Hero) {}
 
@@ -71,7 +74,7 @@ export class Rig {
   // ---- frame -----------------------------------------------------------------------------------------------
   update(dt: number, real: number) {
     const g = this.g, h = this.h, V = g.engine.view, C = V.camera;
-    if (g.mode !== 'fight') { this.on = false; this.star = null; this.away = true; this.seated = false; this.wound = 0; if (g.mode === 'command') V.lens.near = V.lens.far = 0; return; }
+    U.uGaze.value.w = 0; if (g.mode !== 'fight') { C.near = NEAR; this.on = false; this.star = null; this.away = true; this.seated = false; this.wound = 0; if (g.mode === 'command') V.lens.near = V.lens.far = 0; return; }
     this.follow(real); this.feel(dt, real);
     const next = this.choose(real);
     if (this.leapt) { this.k = 1; this.away = false; this.seated = false; this.framing = next; }
@@ -81,6 +84,8 @@ export class Rig {
     } else if (next !== this.framing) this.turn(next, h.scoped || this.spied ? (next === 'second' || this.framing === 'second' ? 0.32 : SPAN.scope) : next === 'scene' || this.framing === 'scene' ? SPAN.scene : next === 'second' || this.framing === 'second' ? SPAN.around : SPAN.shoulder);
     this.spied = h.scoped; if (next === 'first') this.first(); else if (next === 'third') this.third(real); else if (next === 'second') this.second(real); else this.scene(real);
     this.aim(next); this.blend(real); this.place(C, next, real); this.focus(real, next);
+    // a lens that looks down at its own chest, or that has been squeezed in, must see things very near
+    C.near = next === 'first' ? CLOSE + 0.055 * (1 - clamp(this.out.pitch / 0.5, 0, 1)) : NEAR + (CLOSE - NEAR) * clamp((1.5 - this.gap) / 0.7, 0, 1); if (next !== 'first') { const w = next === 'scene' && this.on ? this.star! : h; U.uGaze.value.set(w.x, (w === h ? this.py : w.y) + Math.min(w.tall, 3) * 0.62, w.z, 1); }
   }
 
   /** Remembers the picture on screen, seen from the hero, and heads for another. */
@@ -109,7 +114,7 @@ export class Rig {
 
   /** Where the hero is, for the lens: a step behind when walking, never when jumping through space. */
   private follow(real: number) {
-    const h = this.h, x = h.x, z = h.z, y = h.riding ? h.saddle.y - 0.9 : h.y; this.leapt = Math.abs(x - this.lx) + Math.abs(z - this.lz) > 6 || Math.abs(y - this.ly) > 6;
+    const h = this.h, x = h.x, z = h.z, y = h.riding ? h.saddle.y - 0.74 : h.y; this.leapt = Math.abs(x - this.lx) + Math.abs(z - this.lz) > 6 || Math.abs(y - this.ly) > 6;
     if (this.leapt) { this.lagX = this.lagZ = 0; this.py = y; }
     else {
       const r = h.riding ? 24 : 17; this.lagX = trail(this.lagX, x - this.lx, r, real); this.lagZ = trail(this.lagZ, z - this.lz, r, real); const l = len(this.lagX, this.lagZ); if (l > 0.8) { this.lagX *= 0.8 / l; this.lagZ *= 0.8 / l; }
@@ -120,9 +125,9 @@ export class Rig {
 
   private feel(dt: number, real: number) {
     const h = this.h, v = len(h.vx, h.vz), first = h.view === 'first'; this.clock += real; this.wound = Math.max(0, this.wound - real * 1.5); this.kick *= Math.exp(-9 * real);
-    this.nod.step(real); this.sway.step(real); this.zoom.step(real); if (h.grounded) this.bob += v * dt * 1.75;
-    this.low += ((h.fig?.crouch ?? 0) * 0.42 + (h.slide > 0 ? 0.75 : 0) - this.low) * Math.min(1, real * 14);
-    const spin = real > 1e-4 ? angle(h.camYaw - this.turned) / real : 0; this.turned = h.camYaw; this.lean += (clamp(spin * 0.008, -0.03, 0.03) - this.lean) * damp(9, real);
+    this.nod.step(real); this.sway.step(real); this.zoom.step(real); const beat = h.riding || !h.fig ? -1 : h.fig.beat; if (beat >= 0) this.bob += angle(beat * 6.2832 - this.bob) * (1 - Math.exp(-26 * dt)); else if (h.grounded) this.bob += v * dt * 1.75;
+    this.low += ((h.fig?.crouch ?? 0) * 0.42 + (h.slide > 0 ? 0.75 : 0) + (h.seat ? 0.4 : 0) - this.low) * Math.min(1, real * 14);
+    const spin = real > 1e-4 ? angle(h.camYaw - this.turned) / real : 0; this.turned = h.camYaw; this.lean += (clamp(spin * 0.004, -0.012, 0.012) - this.lean) * damp(9, real);
     const gun = h.arms.cur; let fov = first ? 74 : 62; if (h.riding && v > 9) fov += 9; else fov += clamp((v - 5.5) * 2.1, 0, 15) * (1 - h.aiming);
     fov -= h.aiming * (gun ? GUNS[gun].zoom : 22) + h.charge * 4; this.fov += (fov - this.fov) * damp(gun && h.aiming > 0.05 ? 18 : 8, real);
   }
@@ -131,24 +136,26 @@ export class Rig {
 
   // ---- views -----------------------------------------------------------------------------------------------
   private first() {
-    const h = this.h, s = this.to, yaw = h.camYaw, v = len(h.vx, h.vz), b = h.riding ? 0.02 : h.grounded && h.slide <= 0 ? Math.min(1, v / 5) * 0.024 * (1 - h.aiming) : 0, a = b * this.g.settings.shake, sx = Math.sin(this.bob) * a;
-    // the head draws an eight: one sway for every two steps
-    s.x = h.x + Math.sin(yaw) * 0.16 - Math.cos(yaw) * sx; s.z = h.z + Math.cos(yaw) * 0.16 + Math.sin(yaw) * sx;
-    s.y = (h.riding ? h.saddle.y + 0.68 : this.py + this.tall + 0.03) - (Math.cos(this.bob * 2) - 1) * a * 0.62;
+    const h = this.h, s = this.to, yaw = h.camYaw, v = len(h.vx, h.vz), b = h.riding ? 0.02 : h.grounded && h.slide <= 0 ? Math.min(1, v / 5) * 0.024 * (1 - h.aiming) : 0, a = b * this.g.settings.shake, sx = Math.sin(this.bob) * a, fx = Math.sin(yaw), fz = Math.cos(yaw);
+    // the neck brings the eyes forward when they look at the feet; never through a wall
+    const lead = 0.16 + clamp(h.camPitch, 0, 1.2) * 0.1, eye = this.py + this.tall, f = h.riding ? lead : Math.min(lead, Math.max(0, this.g.solids.ray(h.x, eye, h.z, fx, 0, fz, lead + 0.14, false) - 0.14));
+    this.lead = f; // the head draws an eight: one sway for every two steps
+    s.x = h.x + fx * f - fz * sx; s.z = h.z + fz * f + fx * sx;
+    s.y = (h.riding ? h.saddle.y + 0.8 : this.py + this.tall + 0.03) - (Math.cos(this.bob * 2) - 1) * a * 0.62;
     s.yaw = yaw; s.pitch = h.camPitch - this.kick * 0.03; s.fov = this.fov;
   }
 
   private third(real: number) {
     const h = this.h, g = this.g, S = g.solids, s = this.to, yaw = h.camYaw, pitch = h.camPitch - this.kick * 0.03, cp = Math.cos(pitch), fx = Math.sin(yaw) * cp, fy = -Math.sin(pitch), fz = Math.cos(yaw) * cp, rx = -Math.cos(yaw), rz = Math.sin(yaw), gun = !!h.arms.cur, v = len(h.vx, h.vz);
-    const far = h.riding ? 5.4 : h.dead ? 5 : 3.25 - h.aiming * (gun ? 1.2 : 1.55) + (h.whirl > 0 || h.ult > 0 ? 0.9 : 0) + Math.min(0.5, v * 0.05), eye = this.py + this.tall, want = h.riding ? 0.2 : 0.52 + h.aiming * (gun ? 0.1 : 0.12);
+    const far = h.riding ? 5.4 : h.dead ? 5 : (h.room && !h.room.open ? (h.room.area > 90 ? 2.9 : 2.35) : 3.25) - h.aiming * (gun ? 1.2 : 1.55) + (h.whirl > 0 || h.ult > 0 ? 0.9 : 0) + Math.min(0.5, v * 0.05), eye = this.py + this.tall, want = h.riding ? 0.2 : 0.52 + h.aiming * (gun ? 0.1 : 0.12);
     // over the shoulder, unless something stands beside the hero
     const room = S.ray(this.px, eye, this.pz, rx, 0, rz, want + 0.4, false) - 0.4; this.side += (Math.max(-0.1, room) - this.side) * damp(room < this.side ? 40 : 6, real);
-    const ox = this.px + rx * this.side, oz = this.pz + rz * this.side, oy = eye + (h.riding ? 1.1 : 0.06), hard = Math.max(0.35, S.ray(ox, oy, oz, -fx, -fy, -fz, far + GRIP) - GRIP);
+    const ox = this.px + rx * this.side, oz = this.pz + rz * this.side, oy = eye + (h.riding ? 1.1 : 0.06), hard = Math.max(0.05, S.ray(ox, oy, oz, -fx, -fy, -fz, far + GRIP, true, BODY) - GRIP);
     // a feeler to each side starts drawing the lens in before a corner hides the hero
     let soft = far; for (let i = -1; i < 2; i += 2) { const c = 0.949, n = 0.314 * i; soft = Math.min(soft, S.ray(ox, oy, oz, -(fx * c + fz * n), -fy, -(fz * c - fx * n), far, false) * 1.12); }
     const goal = Math.min(hard, far * 0.25 + soft * 0.75); this.boom += (goal - this.boom) * damp(goal < this.boom ? 9 : 4.5, real); if (this.boom > hard) this.boom = hard;
-    const q = this.spot; q.x = ox - fx * this.boom; q.z = oz - fz * this.boom; const y = oy - fy * this.boom; g.trunks(q, 0.34, y - 1);
-    s.x = q.x; s.z = q.z; s.y = Math.max(y, g.beyond ? -1e9 : g.ground.y(q.x, q.z) + 0.25); s.yaw = yaw; s.pitch = pitch; s.fov = this.fov;
+    // with no room behind, the lens goes to the one place that is surely free: the hero's own head
+    const tight = this.side * (1 - Math.min(1, this.boom / 0.95)); s.x = ox - rx * tight - fx * this.boom; s.z = oz - rz * tight - fz * this.boom; s.y = Math.max(oy - fy * this.boom, g.beyond ? -1e9 : g.ground.y(s.x, s.z) + 0.25); s.yaw = yaw; s.pitch = pitch; s.fov = this.fov;
   }
 
   /** From in front: past the shoulder of a rival or a companion, or circling the hero when nobody is near. */
@@ -223,7 +230,7 @@ export class Rig {
   private place(C: T.PerspectiveCamera, next: Framing, real: number) {
     const h = this.h, A = h.agile, o = this.out, q = this.g.settings.shake, first = next === 'first', own = next === 'first' || next === 'third', w = this.wound * this.wound * q, t = this.clock * 19, rx = -Math.cos(o.yaw), rz = Math.sin(o.yaw); let pitch = -o.pitch + this.nod.x, yaw = o.yaw + Math.PI, roll = this.sway.x, x = o.x, y = o.y, z = o.z;
     if (w > 1e-4) { const j = waver(t, 4) * 0.09 * w; yaw += waver(t, 1) * 0.105 * w; pitch += waver(t * 1.13, 2) * 0.105 * w; roll += waver(t * 0.87, 3) * 0.08 * w; x += rx * j; z += rz * j; y += waver(t * 1.07, 5) * 0.09 * w; }
-    if (own) { y += A.dip * (first ? 1 : 0.6) * q; roll += h.riding ? (h.mount?.bank ?? 0) * 0.25 : (A.tilt + this.lean) * q * (first ? 1 : 0.45); if (first && h.grounded) roll += Math.sin(this.bob) * Math.min(1, len(h.vx, h.vz) / 5) * 0.0035 * q; }
+    if (own) { y += A.dip * (first ? 1 : 0.6) * q; roll += h.riding ? (h.mount?.bank ?? 0) * 0.25 : (A.tilt + (first ? this.lean : 0)) * q * (first ? 1 : 0.45); if (first && h.grounded) roll += Math.sin(this.bob) * Math.min(1, len(h.vx, h.vz) / 5) * 0.0035 * q; }
     C.position.set(x, y, z); C.rotation.set(pitch, yaw, roll, 'YXZ'); C.fov = clamp(o.fov + (own ? this.zoom.x * Math.min(1, q) : 0), 8, 110);
     this.heading = o.yaw; this.gap = len3(x - h.x, y - this.py - this.tall, z - h.z); this.inside = first && this.k > 0.86; this.hands = this.inside ? Math.min(1, this.hands + real * 4.5) : 0;
     const face = Math.cos(o.yaw - h.camYaw); if (face < -0.25) this.mirror = -1; else if (face > 0.25) this.mirror = 1; if (own) this.mirror = 1;

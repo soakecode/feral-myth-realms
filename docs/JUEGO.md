@@ -15,7 +15,7 @@ La historia avanza por actos. El paso activo aparece arriba a la izquierda y en 
 
 Cuatro decisiones cambian la isla: qué hacer con Ysolde, con los barcos de Corvo, con el desafío de Hroald y con la Brasa. Doce ecos escondidos en sitios altos cuentan lo que pasó antes. El mundo, su gente y las consecuencias de cada decisión están en [El mundo de Vorna](MUNDO.md).
 
-Al terminar, la isla sigue abierta.
+Por el camino hay siete **encargos** que piden los vecinos, y al terminar, la isla sigue abierta.
 
 ## Controles
 
@@ -26,7 +26,7 @@ Al terminar, la isla sigue abierta.
 | `Espacio` | Saltar, saltar otra vez en el aire y trepar; mantener para planear con las Alas |
 | `Q` | Esquivar; en el aire, impulso |
 | `C` | Agacharse; corriendo, deslizarse |
-| `E` | Usar, hablar o lanzar la Garra |
+| `E` | Usar, hablar, sentarse, leer, registrar o lanzar la Garra |
 | Clic izquierdo | Golpear o disparar; con el acero, mantener para cargar el golpe |
 | Clic derecho | Bloquear (Guardián), lanzar el hacha (Berserker) o apuntar |
 | `5` a `0` | Elegir un foco |
@@ -43,11 +43,11 @@ Al terminar, la isla sigue abierta.
 | `B` | Gobernar un lugar propio |
 | `I` / `K` / `J` | Equipo y talentos / focos / diario |
 | `M` | Mapa y viajes |
-| `V` | Tercera, primera o segunda persona |
+| `V` | Un toque, primera o tercera persona; mantenida, segunda persona |
 | `F3` | Imágenes por segundo |
 | `Esc` o `P` | Pausa y ajustes |
 
-**Vistas:** en tercera persona la cámara va sobre el hombro; en primera, en los ojos del héroe; en segunda, el héroe se ve desde quien tiene delante, sea un rival o un aliado. Al apuntar con un foco de mira, la vista pasa a primera persona y vuelve al soltar.
+**Vistas:** en tercera persona la cámara va sobre el hombro y se acerca sola en los sitios estrechos; en primera, en los ojos del héroe, con sus brazos y lo que lleve en las manos; en segunda, el héroe se ve desde quien tiene delante, sea un rival o un aliado. Al apuntar con un foco de mira, la vista pasa a primera persona y vuelve al soltar.
 
 **Ajustes de sonido:** volumen general, de efectos, de música y de voces. Las voces pueden ser *Naturales*, las que trae el dispositivo en español, o *Sintéticas*, las de la isla; también se puede jugar solo con texto.
 
@@ -83,11 +83,50 @@ La barra inferior tiene un botón para cada orden.
 | `LB` | Un toque lanza la Garra. Mantenido, con `A` `B` `X`, habilidades; con `Y`, Avatar |
 | Cruceta | Arriba, poción; abajo, caballo; izquierda, construir; derecha, vista de mando |
 | `LB` + cruceta | Arriba, cargar; abajo, conmigo; izquierda, recoger lo que se mira; derecha, gobernar |
+| `LB` + palanca derecha pulsada | Un toque, primera o tercera persona; mantenida, segunda persona |
 | Vista / Menú | Mapa (con `LB`, diario) / pausa (con `LB`, equipo y talentos) |
 
 En los menús, la cruceta o la palanca pasan de un botón a otro, `A` pulsa, `B` cierra y `LB` y `RB` cambian de panel. En la vista de mando, el puntero es el círculo del centro: `A` elige, y mantenido mientras se mueve la cámara elige a varios; `X` ordena. Los rótulos de la pantalla cambian según lo último que se haya usado. El navegador no deja sonar el juego hasta que se pulsa una tecla o se hace clic una vez.
 
 **Pantalla táctil:** palanca a la izquierda (empujada al borde, corre) y mirar arrastrando a la derecha, también desde el botón de disparo. La mira se queda fija al tocarla. La Garra, la recarga, el caballo, las tropas y la construcción muestran su botón cuando se pueden usar. En construcción se tocan las piezas de la barra. En la vista de mando, un toque elige y el siguiente ordena. La pausa explica cada icono. Se juega en horizontal.
+
+## Puertas adentro
+
+Se puede entrar en todos los edificios de la isla: casas, talleres, tabernas, almacenes, torres, la mina y el castillo entero, con sus escaleras y todos sus pisos. Las puertas se abren al llegar andando y se cierran solas. A caballo no se entra.
+
+Con `E`, dentro de una casa o en la calle:
+
+| Qué | Dónde | Qué da |
+|---|---|---|
+| **Sentarse** | Sillas, bancos y escaños; el trono, cuando el castillo es tuyo | Un descanso y la vista. Cualquier movimiento levanta |
+| **Dormir** | Camas, sin enemigos cerca | Salud completa para ti y los tuyos, y el alba o el anochecer. *Descansado*, 10 min: +25 de energía y habilidades un 8 % más rápidas |
+| **Comer** | Mesas puestas y la tahona | 30 % de la salud. *Bien comido*, 7 min: +25 de vida y +15 de energía |
+| **Beber** | Barriles y jarras; en la taberna cuesta 2 de oro | 18 % de la salud. *Entonado*, 7 min: +6 de armadura |
+| **Rezar** | Ermita y oratorio | Pociones hasta tres. *Bendecido*, 15 min: +12 de armadura y +4 % de crítico |
+| **Repasar el filo** | Muelas de las fraguas y armerías | *Filo repasado*, 15 min: +12 % de daño |
+| **Registrar** | Arcones, estantes y sacos | Oro, madera, hierro, pociones o algún objeto. Vuelven a llenarse a los seis días; los cofres grandes guardan más y se vacían para siempre |
+| **Leer** | Libros, cartas y papeles | Lo que pasó antes de que llegaras |
+| **Encender o apagar** | Chimeneas y hogares | Luz y calor |
+
+La comida, la bebida y los rezos se renuevan cada mañana.
+
+## Los vecinos
+
+En Aliso, el puerto, la playa, el aserradero y la mina viven treinta y cinco personas con nombre, oficio y conversación propios. Trabajan por la mañana, comen a mediodía, pasan por la taberna al caer la tarde y de noche duermen en su cama. Si llueve se meten bajo techo, y si llega un enemigo corren a la casa más cercana.
+
+Quien tiene algo que pedir saluda al verte pasar. Los encargos en marcha se siguen en la pestaña *Encargos* del diario (`J`), con su marca en la brújula y en el mapa.
+
+| Encargo | Quién lo pide | Cuándo |
+|---|---|---|
+| **La hornada** | Sancha, en Aliso | Al levantar las primeras defensas |
+| **Los perros de nadie** | Mencía, en Aliso | Al levantar las primeras defensas |
+| **Cinco patas** | Nela, en Aliso | Cuando toca ir al santuario |
+| **La casa cerrada** | Elvira, en Aliso | Al volver de la primera grieta |
+| **La silla de Mateo** | Inés, en Puerto Ámbar | Cuando toca ir al puerto |
+| **Ciento doce cartas** | Evaristo, en Puerto Ámbar | Cuando toca ir al puerto |
+| **Los ocho** | Olalla, en la mina | Cuando toca ir al puerto |
+
+Lo que se averigua en ellos llega a otras conversaciones, y una de esas noticias cambia el final de alguien.
 
 ## Movilidad
 
@@ -275,10 +314,11 @@ El suelo tarda un par de minutos en secarse. Dormir o viajar hace correr tambié
 - **Ciervos.** Pastan en grupos en los claros. Oyen los pasos y los disparos; agachado se llega mucho más cerca. Cazarlos da oro y a veces una poción.
 - **Cuervos.** Se posan en los caminos. Si se espantan, los enemigos cercanos se ponen alerta y miran hacia allí.
 - **Gaviotas.** Vuelan sobre la costa.
+- **Gallinas.** Picotean alrededor de los corrales y salen corriendo si alguien se les echa encima. Al anochecer vuelven al gallinero, y el gallo canta al alba.
 - **El ciervo blanco.** Aparece al alba o con niebla. Espera a quien lo sigue despacio y lleva hasta un cofre sin abrir. Atacarlo, o entrar en combate, lo hace desaparecer.
 
 ## Paso del tiempo
 
 Un día completo dura unos 20 minutos: 12 de luz y 7 de noche. Caer en combate cuesta un 10 % del oro y devuelve al héroe al lugar propio más cercano.
 
-La partida se guarda sola cada 12 segundos en el navegador, con la historia, los focos, las defensas y el tiempo que hace. Hay una partida por navegador. Las partidas anteriores a la historia se abren en el acto que les corresponde por lo conquistado.
+La partida se guarda sola cada 12 segundos en el navegador, con la historia, los encargos, los focos, las defensas y el tiempo que hace. Hay una partida por navegador. Las partidas anteriores a la historia se abren en el acto que les corresponde por lo conquistado.

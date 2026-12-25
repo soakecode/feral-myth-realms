@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { damp, ease, Spring, trail, waver } from '../src/realm/game/motion';
 import { CastData, type CastRenderer } from '../src/realm/gfx/cast';
+import { Beast } from '../src/realm/gfx/beast';
 import { Figure } from '../src/realm/gfx/figure';
 import { bend } from '../src/realm/gfx/limb';
 import type { Ground } from '../src/realm/world/ground';
@@ -47,12 +48,14 @@ describe('las extremidades', () => {
 });
 
 describe('los pies en el suelo', () => {
+  // everybody starts a movement at a moment of their own: here, all at the same one
+  beforeEach(() => { vi.spyOn(Math, 'random').mockReturnValue(0.3); }); afterEach(() => { vi.restoreAllMocks(); });
   const data = new CastData(new Uint8Array(inflateRawSync(readFileSync(new URL('../public/realm/cast.bin', import.meta.url)))));
   const stand = (floor: ((x: number, z: number) => number) | null, clip = 'Idle') => {
-    const r = { data, skin() {}, set() {}, push() {}, alloc: () => 0, free() {} } as unknown as CastRenderer, f = new Figure(r, ['knight'], [1, 1, 1]);
+    const r = { data, skin() {}, set() {}, own() {}, push() {}, alloc: () => 0, free() {} } as unknown as CastRenderer, f = new Figure(r, ['guardian'], [1, 1, 1]);
     f.play(clip, 0); f.y = floor ? floor(0, 0) : 0; f.floor = floor; for (let i = 0; i < 90; i++) f.update(1 / 60, 2, true, i / 60); return f;
   };
-  it('en llano la postura es la de siempre', () => { const a = stand(null), b = stand(() => 0); for (let i = 0; i < 57; i++) expect(b.wp[i]).toBeCloseTo(a.wp[i], 2); });
+  it('en llano la postura es la de siempre', () => { const a = stand(null), b = stand(() => 0); for (let i = 0; i < 57; i++) expect(b.wp[i], `hueso ${(i / 3) | 0}`).toBeCloseTo(a.wp[i], 2); });
   it('en una cuesta cada pie encuentra su altura', () => {
     const flat = stand(null), h = (x: number) => x * 0.5, f = stand((x) => h(x));
     for (const b of [14, 18]) expect(f.wp[b * 3 + 1] - h(f.wp[b * 3])).toBeCloseTo(flat.wp[b * 3 + 1], 1);
@@ -61,12 +64,28 @@ describe('los pies en el suelo', () => {
   });
   it('un barranco o un muro no arrastran la pierna', () => { const flat = stand(null), f = stand((x) => (x > 0.02 ? -4 : 0)); for (const b of [14, 18]) expect(f.wp[b * 3 + 1]).toBeCloseTo(flat.wp[b * 3 + 1], 1); });
   it('a caballo se sienta en la silla con los pies en los estribos', () => {
-    const f = stand(null); f.riding = 1; f.play('Sit_Chair_Idle', 0); for (let i = 0; i < 30; i++) f.update(1 / 60, 2, true, i / 60);
-    expect(Math.hypot(f.wp[0], f.wp[2])).toBeLessThan(0.01); for (const [b, s] of [[14, 1], [18, -1]]) { expect(f.wp[b * 3] * s).toBeCloseTo(0.35, 2); expect(f.wp[1] - f.wp[b * 3 + 1]).toBeCloseTo(0.72, 2); expect(f.wp[(b - 1) * 3 + 2]).toBeGreaterThan(0.05); }
+    const f = stand(null), b = new Beast({ data, skin() {}, set() {}, own() {}, push() {}, alloc: () => 0, release() {}, free() {} } as unknown as CastRenderer, 'horse'), seat = { x: 0, y: 0, z: 0 }, foot = { x: 0, y: 0, z: 0 }; f.riding = 1; f.play('Stand', 0);
+    for (let i = 0; i < 30; i++) { b.update(1 / 60, true); b.seat(seat); for (let s = 0; s < 2; s++) { b.point(0, s ? -0.318 : 0.318, 0.925, -0.09, foot); f.irons.set([foot.x, foot.y, foot.z], s * 3); } f.x = seat.x; f.y = seat.y - 0.74; f.z = seat.z; f.update(1 / 60, 2, true, i / 60); }
+    for (const [n, s] of [[14, 0], [18, 1]]) { for (let c = 0; c < 3; c++) expect(f.wp[n * 3 + c]).toBeCloseTo(f.irons[s * 3 + c], 2); expect(f.wp[(n - 1) * 3 + 2]).toBeGreaterThan(f.wp[n * 3 + 2] + 0.05); expect(f.wp[1]).toBeGreaterThan(f.wp[n * 3 + 1] + 0.5); }
   });
   it('la capa cuelga de los hombros y llega entera a la tarjeta gráfica', () => {
-    const sent: number[] = [], r = { data, skin: (_: number, a: number, n: number) => { sent.push(a + n); }, set() {}, push() {}, alloc: () => 0, free() {} } as unknown as CastRenderer, f = new Figure(r, ['knight', 'cape'], [1, 1, 1]);
+    const sent: number[] = [], r = { data, skin: (_: number, a: number, n: number) => { sent.push(a + n); }, set() {}, own() {}, push() {}, alloc: () => 0, free() {} } as unknown as CastRenderer, f = new Figure(r, ['guardian', 'cape'], [1, 1, 1]);
     for (let i = 0; i < 60; i++) f.update(1 / 60, 2, true, i / 60); expect(sent.every((n) => n === data.bones.length)).toBe(true); expect(gap(f.wp, 20, 21)).toBeCloseTo(0.37, 2); expect(f.wp[22 * 3 + 1]).toBeLessThan(f.wp[20 * 3 + 1] - 0.5);
+  });
+  it('la capa ni vuela sobre la cabeza ni se retuerce, por muy deprisa que gire o golpee', () => {
+    const r = { data, skin() {}, set() {}, own() {}, push() {}, alloc: () => 0, free() {} } as unknown as CastRenderer;
+    for (const step of [1 / 30, 1 / 60, 1 / 144]) {
+      const f = new Figure(r, ['guardian', 'cape'], [1, 1, 1]); f.play('Idle', 0); let t = 0;
+      for (const [clip, spin, run] of [['1H_Melee_Attack_Slice_Diagonal', 0, 0], ['1H_Melee_Attack_Slice_Horizontal', 9, 6], ['1H_Melee_Attack_Chop', -9, 7]] as const) {
+        f.action(clip, 1.5, false);
+        for (let s = 0; s < 1; s += step) {
+          t += step; f.yaw += spin * step; f.x += Math.sin(f.yaw) * run * step; f.z += Math.cos(f.yaw) * run * step; f.update(step, 2, true, t); const top = f.wp[20 * 3 + 1];
+          for (const b of [21, 22]) expect(f.wp[b * 3 + 1], `${clip} ${t.toFixed(2)}`).toBeLessThan(top + 0.1);
+          // flung aside by a turn it may stand almost on edge, but never shows its lining outwards
+          for (const b of [20, 21, 22]) { const [x, y, z, w] = f.wq.subarray(b * 4, b * 4 + 4), [hx, hy, hz, hw] = f.wq.subarray(0, 4), ax = 1 - 2 * (y * y + z * z), az = 2 * (x * z - y * w), hipx = 1 - 2 * (hy * hy + hz * hz), hipz = 2 * (hx * hz - hy * hw); expect(ax * hipx + az * hipz, `${clip} ${t.toFixed(2)}, tramo ${b}`).toBeGreaterThan(-0.1); }
+        }
+      }
+    }
   });
   it('la mano va al sitio que se le da', () => {
     const f = stand(null), h = f.left, sh = [f.wp[12], f.wp[13], f.wp[14]]; h.w = 1; h.x = sh[0] - 0.05; h.y = sh[1] - 0.2; h.z = sh[2] + 0.35; f.update(1 / 60, 2, true, 2);
@@ -78,7 +97,7 @@ describe('los rayos contra la piedra', () => {
   const r = seeded(5), ground = { y: () => -50 } as unknown as Ground, solids = new Solids(ground), all: Solid[] = [];
   for (let i = 0; i < 260; i++) { const a = r() * 3.14, y0 = r() * 6 - 1, s: Solid = { x: (r() - 0.5) * 120, z: (r() - 0.5) * 120, hw: 0.2 + r() * 5, hd: 0.2 + r() * 5, c: Math.cos(a), s: Math.sin(a), y0, y1: y0 + 0.4 + r() * 7, round: i % 4 === 0, group: 0, thin: false }; all.push(s); solids.add(s); }
   /** The same question asked in small steps. */
-  const inside = (x: number, y: number, z: number, m: number) => all.some((s) => { const dx = x - s.x, dz = z - s.z, hw = (s.round ? s.hw * 0.9 : s.hw) - m, hd = (s.round ? s.hw * 0.9 : s.hd) - m, u = s.round ? dx : dx * s.c - dz * s.s, v = s.round ? dz : dx * s.s + dz * s.c; return y > s.y0 + m && y < s.y1 - m && Math.abs(u) < hw && Math.abs(v) < hd; });
+  const inside = (x: number, y: number, z: number, m: number) => all.some((s) => { const dx = x - s.x, dz = z - s.z; return y > s.y0 + m && y < s.y1 - m && (s.round ? Math.hypot(dx, dz) < s.hw - m : Math.abs(dx * s.c - dz * s.s) < s.hw - m && Math.abs(dx * s.s + dz * s.c) < s.hd - m); });
   it('para justo en la primera pared, desde cualquier sitio y en cualquier dirección', () => {
     let hits = 0;
     for (let i = 0; i < 500; i++) {

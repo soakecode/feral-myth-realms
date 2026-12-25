@@ -4,7 +4,7 @@ import type { Hero } from './hero.js';
 import { angle, clamp, type Mob, type Unit } from './unit.js';
 import { len, len3 } from '../world/metric.js';
 
-const G = 19, SWIM = -1.18;
+const G = 19, SWIM = -1.18, SLIP = { x: 0, z: 0 };
 interface Grip { nx: number; nz: number; t: number; /** 1 when the wall is on the right. */ side: number }
 interface Hook { x: number; y: number; z: number; t: number; u: Unit | null; drag: boolean; far: number; still: number }
 
@@ -65,7 +65,7 @@ export class Agile {
     if (!u) {
       // anchors in the air forgive a few degrees
       let best = 0.075; for (const a of g.anchors()) { const x = a[0] - o.x, y = a[1] - o.y, z = a[2] - o.z, l = len3(x, y, z), k = Math.acos(clamp((x * d.x + y * d.y + z * d.z) / l, -1, 1)); if (l < R + skip && k < best && g.solids.ray(o.x, o.y, o.z, x / l, y / l, z / l, l) > l - 1) { best = k; at = [a[0], a[1], a[2]]; } }
-      if (!at) { const t = g.solids.ray(o.x, o.y, o.z, d.x, d.y, d.z, R + skip); if (t < R + skip - 0.1 && t > skip) at = [o.x + d.x * t, o.y + d.y * t, o.z + d.z * t]; const T1 = Math.min(t, R); for (let s = Math.max(skip, 3); s < T1; s += 1.6) { let q = 0; const x = o.x + d.x * s, y = o.y + d.y * s, z = o.z + d.z * s; g.engine.forest.near(x, z, 1.5, (tx, tz, r) => { const gy = g.ground.y(tx, tz); if (len(tx - x, tz - z) < r + 0.5 && y > gy && y < gy + 9) q = 1; }); if (q) { at = [x, y, z]; break; } } }
+      if (!at) { const t = g.solids.ray(o.x, o.y, o.z, d.x, d.y, d.z, R + skip); if (t < R + skip - 0.1 && t > skip) at = [o.x + d.x * t, o.y + d.y * t, o.z + d.z * t]; }
     }
     g.audio.play('gancho', 0.6); const hand = { x: h.x, y: h.y + 1.3, z: h.z }; if (!u && !at) { this.hookCd = 0.5; g.bolts.tracer([hand.x, hand.y, hand.z], [o.x + d.x * (R - 6), o.y + d.y * (R - 6), o.z + d.z * (R - 6)], [0.5, 0.45, 0.4], 0.02, 0.2); return; }
     const drag = !!u && u.spec.poise < 30 && !u.spec.boss; this.hook = { x: u ? u.x : at![0], y: u ? u.y + u.tall * 0.6 : at![1], z: u ? u.z : at![2], t: 0, u, drag, far: 1e9, still: 0 }; this.wall = null; h.slide = 0; h.cancel(); g.audio.at('engancha', this.hook.x, this.hook.y, this.hook.z, 0.8); g.fx.hit(this.hook.x, this.hook.y, this.hook.z, [0, 0.4, 0], 'metal', 0.8); if (u && u instanceof Object) { (u as Mob).rouse?.(h, 12); if (drag) { u.stun = Math.max(u.stun, 1); u.cancel(); } }
@@ -84,10 +84,9 @@ export class Agile {
   }
 
   // ---- motion -------------------------------------------------------------------------------------------------
-  /** Horizontal travel in short steps, so that nothing thin is crossed at speed. */
+  /** Horizontal travel, along walls and around whatever stands in the way. */
   private slip(dt: number) {
-    const g = this.g, h = this.h, mx = h.vx + h.kx, mz = h.vz + h.kz, l = len(mx, mz) * dt; if (l < 1e-5) return; const n = Math.min(8, Math.ceil(l / 0.3)), p = { x: h.x, z: h.z }; let hit = false;
-    for (let i = 0; i < n; i++) { p.x += (mx * dt) / n; p.z += (mz * dt) / n; const ox = p.x, oz = p.z; if (g.solids.push(p, h.spec.r, h.y, h.tall)) hit = true; g.trunks(p, h.spec.r, h.y); if (len(p.x - ox, p.z - oz) > 1e-4) hit = true; }
+    const g = this.g, h = this.h, mx = h.vx + h.kx, mz = h.vz + h.kz, p = SLIP; if (len(mx, mz) * dt < 1e-5) return; p.x = h.x; p.z = h.z; const hit = g.solids.walk(p, mx * dt, mz * dt, h.spec.r, h.y, h.tall);
     if (hit && !this.wall) { const rx = (p.x - h.x) / dt, rz = (p.z - h.z) / dt, k = Math.min(1, len(rx, rz) / Math.max(0.1, len(mx, mz))); if (k < 0.97) { h.vx = h.vx * 0.3 + rx * 0.7; h.vz = h.vz * 0.3 + rz * 0.7; } } h.x = p.x; h.z = p.z;
   }
   private head() { const h = this.h, r = this.g.solids.roof(h.x, h.z, h.y + 0.9); if (h.y + 1.86 > r) { h.y = Math.max(h.y - 0.5, r - 1.86); if (h.vy > 0) h.vy = 0; } }

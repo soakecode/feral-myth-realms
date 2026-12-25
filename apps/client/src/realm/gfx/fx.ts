@@ -4,7 +4,9 @@ import { material, MAX_LIGHTS, U } from './glsl.js';
 import type { View } from './view.js';
 import { len } from '../world/metric.js';
 
-const CAP = 900, FL = 72, RINGS = 40, TR = 10, SEG = 14, BARS = 96;
+const CAP = 900, FL = 72, RINGS = 40, TR = 10, BARS = 96;
+/** Moments kept of the path of a blade, how many steps are drawn from one to the next, floats in each and seconds that they last in the air. */
+const SEG = 16, SUB = 4, MOMENT = 7, LINGER = 0.17, ROW = (SEG - 1) * SUB + 1;
 /** Particle looks. */
 export const P = { smoke: 0, spark: 1, glow: 2, blood: 3, leaf: 4, star: 5 } as const;
 type RGB = [number, number, number];
@@ -12,9 +14,11 @@ type RGB = [number, number, number];
 const VX = 3, S_ = 6, GS = 7, LIFE = 8, MAX = 9, GRAV = 10, DRAG = 11, RGBA = 12, KIND = 16, FLOOR = 17, STRIDE = 18, NONE: RGB = [0, 0, 0], WHITE: RGB = [1, 1, 1];
 export interface Ring { x: number; z: number; r: number; k: number; fill: number; c: RGB; a: number; y?: number; yaw?: number }
 export interface Lamp { x: number; y: number; z: number; r: number; c: RGB }
-interface Trail { pts: Float32Array; n: number; c: RGB; a: number; owner: unknown; live: boolean }
+interface Trail { pts: Float32Array; n: number; c: RGB; owner: unknown; live: boolean }
 
 /** Sparks, flames, blood, light shafts, ground markers, blade trails and world-space health bars. */
+/** Torches in the open, a hearth on the walls of a room, a candle. */
+const FLARE: RGB = [5.2, 2.1, 0.55]; export const HEARTH: RGB = [4.5, 2.3, 0.92], WICK: RGB = [3, 1.85, 0.88];
 export class Fx {
   private readonly pool = new Float32Array(CAP * STRIDE); private live = 0; private turn = 0;
   private readonly pa: T.InstancedBufferAttribute; private readonly pb: T.InstancedBufferAttribute; private readonly pc: T.InstancedBufferAttribute; private readonly pg: T.InstancedBufferGeometry;
@@ -26,7 +30,9 @@ export class Fx {
   fires: Fire[] = [];
   /** Per-frame lists, cleared after drawing. */
   readonly rings: Ring[] = []; readonly beams: Array<{ x: number; y: number; z: number; h: number; w: number; c: RGB; a: number }> = []; readonly lamps: Lamp[] = []; readonly bars: Array<{ x: number; y: number; z: number; w: number; v: number; g: number; c: RGB; a: number }> = [];
-  private near: Fire[] = []; private scan = 0; private readonly bursts: Array<Lamp & { t: number; m: number }> = [];
+  private near: Fire[] = []; private hearths: Fire[] = []; private under = false; private scan = 0;
+  /** Flames of the rooms in sight, nearest first, and whether the lens is in one of them. */
+  indoor(list: Fire[], under: boolean) { this.hearths = list; this.under = under; } private readonly bursts: Array<Lamp & { t: number; m: number }> = [];
 
   constructor(private readonly view: View, private readonly floor: (x: number, z: number) => number) {
     const quad = () => { const g = new T.InstancedBufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = 0; return g; };
@@ -41,7 +47,7 @@ void main(){vQ=position.xy;vK=iB;vT=iC.w;vS=iA.x*3.1+iA.z;vec3 r=vec3(viewMatrix
   else{float a=vS+iC.x*.4;float c=cos(a),s=sin(a);vec2 q=vec2(c*position.x-s*position.y,s*position.x+c*position.y);p+=(r*q.x+u*q.y)*iA.w;}
   vP=p;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
       frag: /* glsl */ `in vec2 vQ;in vec4 vK;flat in float vT;in vec3 vP;flat in float vS;void main(){float d=length(vQ);if(d>1.)discard;vec3 c=vK.rgb;float a=vK.a;if(vT!=1.)a*=smoothstep(.5,3.4,distance(vP,cameraPosition));if(vT==0.||vT==2.)a*=airGap(vP,vT==0.?.45:.2);
-  if(vT==0.){float n=texture(uNoise,vQ*.13+vS*.17).r;float e=smoothstep(1.,.15,d+(n-.5)*1.1);a*=e*.62;vec3 l=c*(uAmbient*1.2+uSunCol*.42*shadowAt(vP,vec3(0.,1.,0.))+torches(vP,vec3(0.,1.,0.))*1.2);outColor=vec4(applyFog(l,vP)*a,a);return;}
+  if(vT==0.){float n=texture(uNoise,vQ*.13+vS*.17).r;float e=smoothstep(1.,.15,d+(n-.5)*1.1);a*=e*.62;roomAt(vP);vec3 l=c*(uAmbient*1.2*gRoom+uSunCol*.42*shadowAt(vP,vec3(0.,1.,0.))+torches(vP,vec3(0.,1.,0.))*1.2);outColor=vec4(applyFog(l,vP)*a,a);return;}
   if(vT==1.){a*=(1.-abs(vQ.x))*(1.-vQ.y*vQ.y);outColor=vec4(c*a*3.,0.);return;}
   if(vT==2.){a*=pow(1.-d,2.2);outColor=vec4(c*a*2.4,0.);return;}
   if(vT==3.){float n=texture(uNoise,vQ*.2+vS).r;if(d+n*.7>1.)discard;vec3 l=c*(uAmbient+uSunCol*.35);outColor=vec4(applyFog(l,vP)*a,a);return;}
@@ -58,7 +64,7 @@ void main(){vQ=position.xy;vK=iB;vT=iC.w;vS=iA.x*3.1+iA.z;vec3 r=vec3(viewMatrix
 
     this.rg = new T.InstancedBufferGeometry(); { const p: number[] = [], ix: number[] = [], A = 44, R = 9; for (let j = 0; j <= R; j++) for (let i = 0; i <= A; i++) p.push(Math.cos((i / A) * Math.PI * 2) * (j / R), 0, Math.sin((i / A) * Math.PI * 2) * (j / R)); for (let j = 0; j < R; j++) for (let i = 0; i < A; i++) { const a = j * (A + 1) + i; ix.push(a, a + 1, a + A + 1, a + 1, a + A + 2, a + A + 1); } this.rg.setAttribute('position', new T.Float32BufferAttribute(p, 3)); this.rg.setIndex(ix); this.rg.instanceCount = 0; }
     this.ra = attr(this.rg, 'iA', RINGS, 4); this.rb = attr(this.rg, 'iB', RINGS, 4); this.rc = attr(this.rg, 'iC', RINGS, 4);
-    add(this.rg, material({ ...pre, vert: /* glsl */ `in vec4 iA,iB,iC;out vec2 vQ;flat out vec4 vB,vC;out vec3 vP;void main(){float c=cos(iC.y),s=sin(iC.y);vQ=position.xz;vB=iB;vC=iC;vec2 q=mat2(c,-s,s,c)*position.xz;vec2 w=iA.xy+q*iA.z;float y=iC.z>-900.?iC.z:groundH(w);vP=vec3(w.x,y+.07,w.y);vec4 p=projectionMatrix*viewMatrix*vec4(vP,1.);p.z-=.0012*p.w;gl_Position=p;}`,
+    add(this.rg, material({ late: true, ...pre, vert: /* glsl */ `in vec4 iA,iB,iC;out vec2 vQ;flat out vec4 vB,vC;out vec3 vP;void main(){float c=cos(iC.y),s=sin(iC.y);vQ=position.xz;vB=iB;vC=iC;vec2 q=mat2(c,-s,s,c)*position.xz;vec2 w=iA.xy+q*iA.z;float y=iC.z>-900.?iC.z:groundH(w);vP=vec3(w.x,y+.07,w.y);vec4 p=projectionMatrix*viewMatrix*vec4(vP,1.);p.z-=.0012*p.w;gl_Position=p;}`,
       // kinds: 0 thin ring · 1 danger disc filling up · 2 shockwave · 3 danger cone · 4 aim circle · 5 soft shadow
       frag: /* glsl */ `in vec2 vQ;flat in vec4 vB,vC;in vec3 vP;void main(){float d=length(vQ),k=vC.x,a=0.;float w=max(fwidth(d)*1.6,.03);
   if(vC.w==0.)a=smoothstep(w,0.,abs(d-.93))*1.2+smoothstep(.55,1.,d)*.12;
@@ -70,12 +76,14 @@ void main(){vQ=position.xy;vK=iB;vT=iC.w;vS=iA.x*3.1+iA.z;vec3 r=vec3(viewMatrix
   a*=vB.a*step(d,1.);outColor=vec4(vB.rgb*a*1.7,a*.25);}` }), 66);
 
     this.bg = quad(); this.ba = attr(this.bg, 'iA', BARS, 4); this.bb = attr(this.bg, 'iB', BARS, 4); { const c = attr(this.bg, 'iC', BARS, 2); c.array.fill(1); }
-    add(this.bg, material({ ...pre, depthTest: false, vert: /* glsl */ `in vec4 iA,iB;in vec2 iC;out vec2 vQ;flat out vec4 vB;flat out vec2 vC;void main(){vQ=position.xy*.5+.5;vB=iB;vC=iC;vec4 p=projectionMatrix*viewMatrix*vec4(iA.xyz,1.);float k=clamp(9./p.w,.35,1.5);p.xy+=position.xy*vec2(iA.w*.05*projectionMatrix[0][0]/projectionMatrix[1][1],.0062)*k*p.w;gl_Position=p;}`,
+    add(this.bg, material({ late: true, ...pre, depthTest: false, vert: /* glsl */ `in vec4 iA,iB;in vec2 iC;out vec2 vQ;flat out vec4 vB;flat out vec2 vC;void main(){vQ=position.xy*.5+.5;vB=iB;vC=iC;vec4 p=projectionMatrix*viewMatrix*vec4(iA.xyz,1.);float k=clamp(9./p.w,.35,1.5);p.xy+=position.xy*vec2(iA.w*.05*projectionMatrix[0][0]/projectionMatrix[1][1],.0062)*k*p.w;gl_Position=p;}`,
       frag: /* glsl */ `in vec2 vQ;flat in vec4 vB;flat in vec2 vC;void main(){float e=step(.018,vQ.x)*step(vQ.x,.982)*step(.16,vQ.y)*step(vQ.y,.84);float x=(vQ.x-.018)/.964;vec3 c=vec3(.012);if(e>.5){c=x<vB.w?vB.rgb*(.75+.5*vQ.y):x<vC.x?vec3(.7,.62,.45):vec3(.03,.028,.03);}float a=vC.y;outColor=vec4(c*a*1.4,a*.9);}` }), 90);
 
-    this.tg = new T.BufferGeometry(); this.tp = new T.BufferAttribute(new Float32Array(TR * SEG * 2 * 3), 3); this.tc = new T.BufferAttribute(new Float32Array(TR * SEG * 2 * 4), 4); this.tp.setUsage(T.DynamicDrawUsage); this.tc.setUsage(T.DynamicDrawUsage); this.tg.setAttribute('position', this.tp); this.tg.setAttribute('aK', this.tc);
-    { const ix: number[] = []; for (let t = 0; t < TR; t++) for (let i = 0; i < SEG - 1; i++) { const a = (t * SEG + i) * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } this.tg.setIndex(ix); }
-    add(this.tg, material({ ...pre, vert: 'in vec4 aK;out vec4 vK;void main(){vK=aK;gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}', frag: 'in vec4 vK;void main(){float a=vK.a*vK.a;outColor=vec4(vK.rgb*a,a*.08);}' }), 73);
+    this.tg = new T.BufferGeometry(); this.tp = new T.BufferAttribute(new Float32Array(TR * ROW * 2 * 3), 3); this.tc = new T.BufferAttribute(new Float32Array(TR * ROW * 2 * 4), 4); this.tp.setUsage(T.DynamicDrawUsage); this.tc.setUsage(T.DynamicDrawUsage); this.tg.setAttribute('position', this.tp); this.tg.setAttribute('aK', this.tc);
+    { const ix: number[] = []; for (let t = 0; t < TR; t++) for (let i = 0; i < ROW - 1; i++) { const a = (t * ROW + i) * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } this.tg.setIndex(ix); }
+    add(this.tg, material({ late: true, ...pre, vert: 'in vec4 aK;out vec4 vK;out float vV;void main(){vK=aK;vV=float(gl_VertexID&1);gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);}',
+      // air drawn into threads along the path of the edge, brightest where it goes fastest
+      frag: 'in vec4 vK;in float vV;void main(){float t=texture(uNoise,vec2(vV*.83+.13,vK.a*.05)).g,a=vK.a*vK.a*(smoothstep(.05,.9,vV)*smoothstep(1.,.96,vV)*mix(.12,.75,smoothstep(.45,.62,t))+vK.a*smoothstep(.05,0.,abs(vV-.95))*.55);outColor=vec4(vK.rgb*a*.75,a*.05);}' }), 73);
   }
 
   // ---- particles ---------------------------------------------------------------------------
@@ -100,8 +108,8 @@ void main(){vQ=position.xy;vK=iB;vT=iC.w;vS=iA.x*3.1+iA.z;vec3 r=vec3(viewMatrix
 
   // ---- blade trails ----------------------------------------------------------------------------
   trail(owner: unknown, ax: number, ay: number, az: number, bx: number, by: number, bz: number, c: RGB) {
-    let t: Trail | undefined; for (const q of this.trails) if (q.live && q.owner === owner) { t = q; break; } if (!t) { if (this.trails.length >= TR) return; t = { pts: new Float32Array(SEG * 6), n: 0, c, a: 1, owner, live: true }; this.trails.push(t); }
-    t.a = 1; t.c = c; if (t.n === SEG) t.pts.copyWithin(0, 6); else t.n++; const p = t.pts, i = (t.n - 1) * 6; p[i] = ax; p[i + 1] = ay; p[i + 2] = az; p[i + 3] = bx; p[i + 4] = by; p[i + 5] = bz;
+    let t: Trail | undefined; for (const q of this.trails) if (q.live && q.owner === owner) { t = q; break; } if (!t) { if (this.trails.length >= TR) return; t = { pts: new Float32Array(SEG * MOMENT), n: 0, c, owner, live: true }; this.trails.push(t); }
+    const p = t.pts, now = U.uTime.value; t.c = c; if (t.n < 2 || now - p[(t.n - 2) * MOMENT + 6] > 0.011) { if (t.n === SEG) p.copyWithin(0, MOMENT); else t.n++; } const i = (t.n - 1) * MOMENT; p[i] = ax; p[i + 1] = ay; p[i + 2] = az; p[i + 3] = bx; p[i + 4] = by; p[i + 5] = bz; p[i + 6] = now;
   }
   endTrail(owner: unknown) { for (const t of this.trails) if (t.owner === owner) t.live = false; }
 
@@ -120,6 +128,7 @@ void main(){vQ=position.xy;vK=iB;vT=iC.w;vS=iA.x*3.1+iA.z;vec3 r=vec3(viewMatrix
 
     if ((this.scan -= dt) <= 0) { this.scan = 0.35; this.near = this.fires.filter((f) => Math.abs(f.x - cam.x) < 230 && Math.abs(f.z - cam.z) < 230).sort((a, b) => len(a.x - cam.x, a.z - cam.z) - len(b.x - cam.x, b.z - cam.z)).slice(0, FL - 24); }
     let n = 0; for (const f of this.near) { this.fa.setXYZW(n, f.x, f.y, f.z, 0.62 * f.s + 0.12); this.fb.setXYZW(n++, 0, 0, 0, 0); if (Math.random() < dt * 1.6 * f.s && len(f.x - cam.x, f.z - cam.z) < 30) this.emit(P.glow, f.x, f.y + f.s * 0.6, f.z, { v: 0.25, up: 1.1, s: 0.018, life: 1.3, drag: 0.2, c: [1, 0.4, 0.08], r: 0.15 * f.s }); }
+    for (const f of this.hearths) { if (f.low) continue; if (n >= FL) break; this.fa.setXYZW(n, f.x, f.y, f.z, 0.62 * f.s + 0.12); this.fb.setXYZW(n++, 0, 0, 0, 0); if (Math.random() < dt * 2 * f.s) this.emit(P.glow, f.x, f.y + f.s * 0.4, f.z, { v: 0.2, up: 0.9, s: 0.012, life: 0.9, drag: 0.2, c: [1, 0.4, 0.08], r: 0.15 * f.s }); }
     for (const b of this.beams) { if (n >= FL) break; this.fa.setXYZW(n, b.x, b.y, b.z, b.h); this.fb.setXYZW(n++, b.c[0] * b.a, b.c[1] * b.a, b.c[2] * b.a, b.w); } this.beams.length = 0; this.flush(this.fg, n, this.fa, this.fb);
 
     n = 0; for (const r of this.rings) { if (n >= RINGS) break; this.ra.setXYZW(n, r.x, r.z, r.r, 0); this.rb.setXYZW(n, r.c[0], r.c[1], r.c[2], r.a); this.rc.setXYZW(n++, r.fill, r.yaw ?? 0, r.y ?? -999, r.k); } this.rings.length = 0; this.flush(this.rg, n, this.ra, this.rb, this.rc);
@@ -128,11 +137,21 @@ void main(){vQ=position.xy;vK=iB;vT=iC.w;vS=iA.x*3.1+iA.z;vec3 r=vec3(viewMatrix
     // lamps: spells and blasts first, then the nearest flames
     let l = 0; const put = (x: number, y: number, z: number, r: number, c: RGB, k: number) => { if (l >= MAX_LIGHTS) return; U.uLightP.value[l].set(x, y, z, r); U.uLightC.value[l++].set(c[0] * k, c[1] * k, c[2] * k); };
     for (let k = this.bursts.length - 1; k >= 0; k--) { const b = this.bursts[k]; if ((b.t -= dt) <= 0) this.bursts.splice(k, 1); else put(b.x, b.y, b.z, b.r, b.c, b.t / b.m); } for (const b of this.lamps) put(b.x, b.y, b.z, b.r, b.c, 1); this.lamps.length = 0;
-    const t = U.uTime.value; for (const f of this.near) { if (l >= MAX_LIGHTS) break; const k = 0.85 + 0.15 * Math.sin(t * 9 + f.x) * Math.sin(t * 13.7 + f.z); put(f.x, f.y + 0.4 * f.s, f.z, 6 + 9 * f.s, [5.2, 2.1, 0.55], k * (0.4 + 0.6 * f.s)); } U.uLightN.value = l;
+    const t = U.uTime.value, lick = (f: Fire) => 0.85 + 0.15 * Math.sin(t * 9 + f.x) * Math.sin(t * 13.7 + f.z);
+    const inner = (max: number) => { for (const f of this.hearths) { if (l >= max) break; put(f.x, f.y + (f.low ? 0.06 : 0.5 * f.s), f.z, -(f.low ? 3.4 + 7 * f.s : 4.5 + 6 * f.s), f.low ? WICK : HEARTH, (f.low ? 0.5 + f.s * 0.8 : 0.5 + 0.6 * f.s) * lick(f)); } };
+    if (this.under) inner(MAX_LIGHTS - 1); for (const f of this.near) { if (l >= MAX_LIGHTS - (this.under || !this.hearths.length ? 0 : 2)) break; put(f.x, f.y + 0.4 * f.s, f.z, 6 + 9 * f.s, FLARE, lick(f) * (0.4 + 0.6 * f.s)); } if (!this.under) inner(MAX_LIGHTS); U.uLightN.value = l;
 
-    for (let k = this.trails.length - 1; k >= 0; k--) { const q = this.trails[k]; if (!q.live || (q.a -= dt * 3) < 0.4) q.live = false; if (!q.live) { q.pts.copyWithin(0, 6); if (--q.n < 2) this.trails.splice(k, 1); } }
-    this.tp.array.fill(0); for (let k = 0; k < this.trails.length; k++) { const q = this.trails[k]; for (let s = 0; s < SEG; s++) { const j = Math.min(q.n - 1, s), o = (k * SEG + s) * 2, a = q.n > 1 ? j / (q.n - 1) : 0; for (let e = 0; e < 2; e++) { this.tp.setXYZ(o + e, q.pts[j * 6 + e * 3], q.pts[j * 6 + e * 3 + 1], q.pts[j * 6 + e * 3 + 2]); this.tc.setXYZW(o + e, q.c[0], q.c[1], q.c[2], s < q.n ? a * (e ? 0.95 : 0.12) : 0); } } }
-    this.tg.setDrawRange(0, this.trails.length * (SEG - 1) * 6); this.tp.needsUpdate = this.tc.needsUpdate = true;
+    for (let k = this.trails.length - 1; k >= 0; k--) { const q = this.trails[k]; if (t - q.pts[(q.n - 1) * MOMENT + 6] > LINGER) this.trails.splice(k, 1); }
+    const at = this.tp.array, tint = this.tc.array; for (let k = 0; k < this.trails.length; k++) {
+      const q = this.trails[k], p = q.pts, last = (q.n - 1) * SUB;
+      for (let s = 0; s < ROW; s++) {
+        // a smooth curve through what was seen of it, whatever the frames it had
+        const j = Math.min(s, last), i = Math.min(q.n - 2, Math.floor(j / SUB)), u = q.n > 1 ? j / SUB - i : 0, b = Math.max(0, i) * MOMENT, c = Math.min(q.n - 1, i + 1) * MOMENT, a = Math.max(0, b - MOMENT), d = Math.min((q.n - 1) * MOMENT, c + MOMENT), u2 = u * u, u3 = u2 * u, o = (k * ROW + s) * 2;
+        const wa = (-u3 + 2 * u2 - u) / 2, wb = (3 * u3 - 5 * u2 + 2) / 2, wc = (-3 * u3 + 4 * u2 + u) / 2, wd = (u3 - u2) / 2, left = s > last ? 0 : Math.max(0, 1 - (t - (p[b + 6] + (p[c + 6] - p[b + 6]) * u)) / LINGER);
+        for (let e = 0; e < 6; e++) at[o * 3 + e] = p[a + e] * wa + p[b + e] * wb + p[c + e] * wc + p[d + e] * wd; for (let e = 0; e < 8; e += 4) { tint[o * 4 + e] = q.c[0]; tint[o * 4 + e + 1] = q.c[1]; tint[o * 4 + e + 2] = q.c[2]; tint[o * 4 + e + 3] = left; }
+      }
+    }
+    this.tg.setDrawRange(0, this.trails.length * (ROW - 1) * 6); this.tp.needsUpdate = this.tc.needsUpdate = true;
   }
   private flush(g: T.InstancedBufferGeometry, n: number, ...a: T.InstancedBufferAttribute[]) { g.instanceCount = n; for (const q of a) { q.clearUpdateRanges(); if (n) { q.addUpdateRange(0, n * q.itemSize); q.needsUpdate = true; } } }
 }

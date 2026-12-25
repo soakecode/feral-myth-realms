@@ -1,8 +1,9 @@
 import type { Game } from './game.js';
 import { phrase, type Mood, type Note } from './score.js';
 import type { Throat } from './speech.js';
-import type { Unit } from './unit.js';
-import { SHOUTS, Voice, type Shout } from './voice.js';
+import { falls, type Unit } from './unit.js';
+import { WOMEN } from './wear.js';
+import { SHOUTS, Voice, type Shout, type Speech } from './voice.js';
 
 type Data = Float32Array<ArrayBuffer>;
 type P3 = { x: number; y: number; z: number };
@@ -17,6 +18,7 @@ export class Audio {
   private readonly buf = new Map<string, AudioBuffer[]>(); private readonly last = new Map<string, number>(); private live = 0; private worker: Worker | null = null; private windG: GainNode | null = null; private surfG: GainNode | null = null; private leafG: GainNode | null = null; private rainG: GainNode | null = null; private dripG: GainNode | null = null;
   private birdT = 3; private fireT = 0; private bugT = 1; private airT = 0; private musicT = 1.5; private tune = 0; private mood: Mood | null = null; private part: GainNode | null = null; private heat = 0; private held = false; private readonly vis: () => void;
   // speech
+  /** 1 under a solid roof: the weather stays outside. */ private den = 0;
   private asked = 0; private readonly waiting = new Map<number, (d: Data) => void>(); private readonly said = new Map<string, AudioBuffer>(); private barkT = 0; private readonly barkAt = new Map<string, number>(); private line: { s: AudioBufferSourceNode; t: number; env: Float32Array } | null = null;
   readonly voice: Voice;
   constructor(private readonly g: Game) { this.voice = new Voice(this, () => g.settings); this.vis = () => this.pause(document.hidden || this.held); document.addEventListener('visibilitychange', this.vis); window.addEventListener('pagehide', this.vis); }
@@ -60,13 +62,17 @@ export class Audio {
   get saying() { return !!this.line && !!this.ctx && this.ctx.currentTime - this.line.t < this.line.env.length * 0.02; }
   mouth() { const l = this.line; if (!l || !this.ctx) return 0; const i = Math.floor((this.ctx.currentTime - l.t) * 50); return l.env[i] ?? 0; }
   /** The same person always sounds the same. */
-  private throat(u: Unit, shout: boolean): Throat { const n = u.id * 7.13, r = (k: number) => { const s = Math.sin(n + k * 12.9) * 43758.5; return s - Math.floor(s); }, P = u.fig?.parts ?? [], woman = P.some((p) => p === '@folk2' || p === '@folk3'), foe = u.side === 1, step = (x: number, q: number) => Math.round(x / q) * q; return { f0: step((woman ? 178 : foe ? 84 : 98) + r(1) * (woman ? 50 : 46), 8) * (shout ? 1.28 : 1), tract: step((woman ? 1.12 : foe ? 0.9 : 0.96) + r(2) * 0.09, 0.03), rough: foe ? 0.55 : r(3) > 0.7 ? 0.25 : 0, breath: 0.1 + r(4) * 0.12, rate: 1.02 + r(5) * 0.12, range: 1.1, shout }; }
+  private throat(u: Unit, shout: boolean): Throat { const n = u.id * 7.13, r = (k: number) => { const s = Math.sin(n + k * 12.9) * 43758.5; return s - Math.floor(s); }, P = u.fig?.parts ?? [], woman = P.some((p) => WOMEN.has(p)), kid = P.includes('@folk11') || P.includes('@folk12'), foe = u.side === 1, step = (x: number, q: number) => Math.round(x / q) * q; if (kid) return { f0: step(252 + r(1) * 46, 8), tract: 1.24 + r(2) * 0.06, breath: 0.16, rate: 1.1, range: 1.3, shout }; return { f0: step((woman ? 178 : foe ? 84 : 98) + r(1) * (woman ? 50 : 46), 8) * (shout ? 1.28 : 1), tract: step((woman ? 1.12 : foe ? 0.9 : 0.96) + r(2) * 0.09, 0.03), rough: foe ? 0.55 : r(3) > 0.7 ? 0.25 : 0, breath: 0.1 + r(4) * 0.12, rate: 1.02 + r(5) * 0.12, range: 1.1, shout }; }
+  /** The same throat, for a conversation face to face. */
+  voiceOf(u: Unit): Speech { const o = this.throat(u, false), f = o.f0 >= 170; return { ...o, sex: f ? 'f' : 'm', lift: f ? Math.min(1.5, o.f0 / 190) : Math.max(0.6, o.f0 / 112) }; }
+  /** Words of someone the hero has stopped to talk to. */
+  utter(u: Unit, text: string) { const c = this.ctx; if (!c || c.state !== 'running' || this.g.settings.voices === 'off') return; this.barkT = c.currentTime + 1.5; void this.speech(text, this.throat(u, false), { x: u.x, y: u.y + 1.5 * u.spec.scale, z: u.z }, 1); }
   /** A short answer or a cry from someone out there; false when it is not the moment. */
   bark(u: Unit | undefined, kind: Shout): boolean {
-    const c = this.ctx; if (!u || !c || c.state !== 'running' || this.g.settings.voices === 'off' || this.g.mode === 'talk') return false; const t = c.currentTime, own = kind === 'yes' && (u as Unit & { spec: { id: string } }).spec.id === 'peasant' ? 'hands' : kind, wait = { yes: 0.7, hands: 0.7, work: 0.7, fight: 2, hire: 0.5, spot: 2.5, cold: 5, done: 14, horn: 1, rout: 3, flee: 5, day: 12, night: 16 }[own]; if (t < this.barkT || t - (this.barkAt.get(own) ?? -99) < wait) return false; this.barkT = t + 0.5; this.barkAt.set(own, t);
+    const c = this.ctx; if (!u || !c || c.state !== 'running' || this.g.settings.voices === 'off' || this.g.mode === 'talk') return false; const t = c.currentTime, own = kind === 'yes' && (u as Unit & { spec: { id: string } }).spec.id === 'peasant' ? 'hands' : kind, wait = { hello: 9, yes: 0.7, hands: 0.7, work: 0.7, fight: 2, hire: 0.5, spot: 2.5, cold: 5, done: 14, horn: 1, rout: 3, flee: 5, day: 12, night: 16 }[own]; if (t < this.barkT || t - (this.barkAt.get(own) ?? -99) < wait) return false; this.barkT = t + 0.5; this.barkAt.set(own, t);
     const l = SHOUTS[own], text = l[Math.floor(Math.random() * l.length)], near = this.g.mode === 'command' && (own === 'yes' || own === 'hands' || own === 'work' || own === 'fight'), e = this.g.eye, loud = text.includes('!');
     // seen from above, whoever answers is heard as if the camera were lower
-    const at = near ? { x: e.x + (u.x - e.x) * 0.25, y: e.y + (u.y - e.y) * 0.25, z: e.z + (u.z - e.z) * 0.25 } : { x: u.x, y: u.y + 1.6, z: u.z }; void this.speech(text, this.throat(u, loud), at, loud ? 1 : 0.85); return true;
+    const at = near ? { x: e.x + (u.x - e.x) * 0.25, y: e.y + (u.y - e.y) * 0.25, z: e.z + (u.z - e.z) * 0.25 } : { x: u.x, y: u.y + 1.6, z: u.z }; u.voiceT = 0.3 + text.length * 0.05; void this.speech(text, this.throat(u, loud), at, loud ? 1 : 0.85); return true;
   }
 
   // ---- the place ------------------------------------------------------------------------------------------------------
@@ -74,16 +80,16 @@ export class Audio {
     const c = this.ctx; if (!c || c.state !== 'running') return; const g = this.g, h = g.hero, t = c.currentTime, e = g.eye, night = g.engine.sky.isNight, deep = g.rift.on;
     if ((this.airT -= real) < 0) {
       this.airT = 0.25; const wood = deep ? 0 : Math.min(1, g.ground.forest(h.x, h.z)), yard = deep ? 0 : g.ground.yard(h.x, h.z), v = Math.hypot(h.vx, h.vz); this.wet.gain.setTargetAtTime(deep ? 0.5 : 0.08 + wood * 0.07 + yard * 0.14, t, 0.6); this.score.gain.setTargetAtTime(this.voice.on ? 0.4 : 1, t, 0.35);
-      const W = g.weather, wet = deep ? 0 : W.rain, blow = deep ? 1 : W.wind; if (this.rainG) { const roof = 1 - 0.3 * wood; this.rainG.gain.setTargetAtTime(wet * 0.62 * roof, t, 0.8); this.dripG!.gain.setTargetAtTime(wet * (0.1 + 0.16 * wood), t, 0.8); }
-      if (this.windG) { if (deep) { this.windG.gain.setTargetAtTime(0.13 + Math.min(0.14, v * 0.009) + 0.05 * Math.sin(g.time * 0.43), t, 0.5); this.surfG!.gain.setTargetAtTime(0.03 + 0.03 * Math.sin(g.time * 1.9), t, 0.5); this.leafG!.gain.setTargetAtTime(0, t, 0.5); } else { const gust = 0.5 + 0.5 * Math.sin(g.time * 0.31) * Math.sin(g.time * 0.13 + 1); this.windG.gain.setTargetAtTime(0.04 + Math.min(0.12, Math.max(0, e.y) * 0.0011) + Math.min(0.13, v * 0.008) + 0.04 * gust + Math.max(0, blow - 1) * (0.07 + 0.09 * gust), t, 0.6); this.leafG!.gain.setTargetAtTime(wood * (0.05 + 0.13 * gust) * Math.min(2, blow), t, 0.9); const sea = Math.max(0, 1 - Math.max(0, e.y) / 26) * (Math.hypot(e.x, e.z) > 700 ? 1 : 0.15); this.surfG!.gain.setTargetAtTime(sea * (0.12 + 0.08 * Math.sin(g.time * 0.7)) * Math.min(2, 0.6 + blow * 0.4), t, 0.8); } }
+      const W = g.weather, wet = deep ? 0 : W.rain, blow = deep ? 1 : W.wind, den = this.den = !deep && g.engine.roof ? 1 : 0, hush = 1 - 0.72 * den; if (this.rainG) { const roof = (1 - 0.3 * wood) * (1 - 0.86 * den); this.rainG.gain.setTargetAtTime(wet * 0.62 * roof, t, 0.8); this.dripG!.gain.setTargetAtTime(wet * (0.1 + 0.16 * wood + 0.34 * den), t, 0.8); }
+      if (this.windG) { if (deep) { this.windG.gain.setTargetAtTime(0.13 + Math.min(0.14, v * 0.009) + 0.05 * Math.sin(g.time * 0.43), t, 0.5); this.surfG!.gain.setTargetAtTime(0.03 + 0.03 * Math.sin(g.time * 1.9), t, 0.5); this.leafG!.gain.setTargetAtTime(0, t, 0.5); } else { const gust = 0.5 + 0.5 * Math.sin(g.time * 0.31) * Math.sin(g.time * 0.13 + 1); this.windG.gain.setTargetAtTime(hush * (0.04 + Math.min(0.12, Math.max(0, e.y) * 0.0011) + Math.min(0.13, v * 0.008) + 0.04 * gust + Math.max(0, blow - 1) * (0.07 + 0.09 * gust)), t, 0.6); this.leafG!.gain.setTargetAtTime(hush * wood * (0.05 + 0.13 * gust) * Math.min(2, blow), t, 0.9); const sea = Math.max(0, 1 - Math.max(0, e.y) / 26) * (Math.hypot(e.x, e.z) > 700 ? 1 : 0.15); this.surfG!.gain.setTargetAtTime(hush * sea * (0.12 + 0.08 * Math.sin(g.time * 0.7)) * Math.min(2, 0.6 + blow * 0.4), t, 0.8); } }
     }
     if (!deep) {
-      if ((this.birdT -= real) < 0) { this.birdT = 2.5 + Math.random() * 6; const a = Math.random() * 6.28, r = 12 + Math.random() * 14, coast = h.y < 9 && Math.hypot(h.x, h.z) > 700; if (g.calm > 5 && g.weather.rain < 0.2 && (coast || g.ground.forest(h.x, h.z) + g.ground.forest(h.x + 30, h.z) > 0.15)) this.at(night ? 'owl' : coast && Math.random() < 0.7 ? 'gaviota' : 'bird', h.x + Math.sin(a) * r, h.y + (coast ? 14 : 7), h.z + Math.cos(a) * r, night ? 0.35 : 0.3); }
+      if ((this.birdT -= real) < 0) { this.birdT = 2.5 + Math.random() * 6; const a = Math.random() * 6.28, r = 12 + Math.random() * 14, coast = h.y < 9 && Math.hypot(h.x, h.z) > 700; if (g.calm > 5 && g.weather.rain < 0.2 && (coast || g.ground.forest(h.x, h.z) + g.ground.forest(h.x + 30, h.z) > 0.15)) this.at(night ? 'owl' : coast && Math.random() < 0.7 ? 'gaviota' : 'bird', h.x + Math.sin(a) * r, h.y + (coast ? 14 : 7), h.z + Math.cos(a) * r, (night ? 0.35 : 0.3) * (1 - 0.7 * this.den)); }
       if (night && g.weather.rain < 0.1 && (this.bugT -= real) < 0) { this.bugT = 0.5 + Math.random() * 1.6; const a = Math.random() * 6.28, r = 6 + Math.random() * 14; this.at('grillo', h.x + Math.sin(a) * r, h.y + 0.3, h.z + Math.cos(a) * r, 0.16, 0.9 + Math.random() * 0.25); }
-      if ((this.fireT -= real) < 0) { this.fireT = 0.16 + Math.random() * 0.4; let b: (typeof g.war.fires)[number] | null = null, s = 15; for (const f of g.war.fires) { const d = Math.hypot(f.x - e.x, f.z - e.z); if (d < s) { s = d; b = f; } } if (b) this.at('lumbre', b.x, b.y, b.z, 0.5, 0.8 + Math.random() * 0.5); }
+      if ((this.fireT -= real) < 0) { this.fireT = 0.16 + Math.random() * 0.4; let b: (typeof g.war.fires)[number] | null = null, s = 15; for (const l of [g.war.fires, g.rooms.flames]) for (const f of l) { if (f.low) continue; const d = Math.hypot(f.x - e.x, (f.y - e.y) * 2, f.z - e.z); if (d < s) { s = d; b = f; } } if (b) this.at('lumbre', b.x, b.y, b.z, 0.5, 0.8 + Math.random() * 0.5); }
     }
     // whoever walks nearby is heard walking
-    for (const m of g.mobs) { if (!m.alive || m.dist > 15 || m.hidden) continue; const v = Math.hypot(m.vx, m.vz); if (v < 0.9) continue; m.tread += v * real; if (m.tread < (v > 4 ? 1.6 : 1.05) * m.spec.scale) continue; m.tread = 0; this.at(m.beast ? 'stepG' : g.ground.yard(m.x, m.z) > 0.6 ? 'stepS' : g.ground.road(m.x, m.z) > 0.4 ? 'stepD' : 'stepG', m.x, m.y, m.z, m.spec.scale > 1.3 ? 0.7 : 0.34, 1 / Math.sqrt(m.spec.scale), 'tread'); }
+    const heel = (m: Unit) => { if (!m.alive || m.dist > 15 || m.hidden || !falls(m, real)) return; this.at(m.beast ? 'stepG' : m.room && !m.room.open ? g.rooms.tread(m) : g.ground.yard(m.x, m.z) > 0.6 ? 'stepS' : g.ground.road(m.x, m.z) > 0.4 ? 'stepD' : 'stepG', m.x, m.y, m.z, (m.spec.scale > 1.3 ? 0.7 : 0.34) * Math.min(1, 0.35 + Math.hypot(m.vx, m.vz) * 0.28), 1 / Math.sqrt(m.spec.scale), 'tread'); }; for (const m of g.mobs) heel(m); if (!g.beyond) { for (const f of g.war.folk) heel(f); g.story.each(heel); }
     this.music(real, deep);
   }
 

@@ -14,7 +14,7 @@ export class Birds {
     for (const s of [1, -1]) { const a = v(0.05 * s, 0.03, 0.15, 0.05), b = v(0.05 * s, 0.03, -0.1, 0.05), c = v(0.42 * s, 0.03, 0.2, 0.5), d = v(0.42 * s, 0.03, -0.06, 0.5), e = v(0.88 * s, 0.03, 0.02, 1); ix.push(a, c, b, b, c, d, c, e, d); }
     const g = this.g; g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('aK', new T.Float32BufferAttribute(w, 1)); g.setIndex(ix); g.instanceCount = 0;
     const at = (n: string) => { const o = new T.InstancedBufferAttribute(new Float32Array(MOST * 4), 4); o.setUsage(T.DynamicDrawUsage); g.setAttribute(n, o); return o; }; this.a = at('iA'); this.b = at('iB'); this.c = at('iC');
-    const m = (this.mesh = new T.Mesh(g, material({ side: T.DoubleSide, vert: /* glsl */ `in float aK;in vec4 iA,iB,iC;out vec3 vP,vC;
+    const m = (this.mesh = new T.Mesh(g, material({ late: true, side: T.DoubleSide, vert: /* glsl */ `in float aK;in vec4 iA,iB,iC;out vec3 vP,vC;
 void main(){
   vec3 p=position;float s=sign(p.x),k=aK;
   if(k>0.){ // the hand of the wing follows the arm a little late; folded, it lies along the back

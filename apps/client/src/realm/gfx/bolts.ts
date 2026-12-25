@@ -21,7 +21,7 @@ export class Bolts {
     const add = (g: T.BufferGeometry, m: T.Material, order: number) => { const o = new T.Mesh(g, m); o.frustumCulled = false; o.renderOrder = order; view.scene.add(o); };
     this.g.setAttribute('position', new T.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); this.g.setIndex([0, 1, 2, 0, 2, 3]); this.g.instanceCount = 0;
     this.at = [attr(this.g, 'iA', LINES, 4), attr(this.g, 'iB', LINES, 4), attr(this.g, 'iC', LINES, 4)];
-    add(this.g, material({ ...pre, vert: /* glsl */ `in vec4 iA,iB,iC;out vec2 vQ;out vec3 vP;flat out vec4 vC;flat out float vL,vK;
+    add(this.g, material({ late: true, ...pre, vert: /* glsl */ `in vec4 iA,iB,iC;out vec2 vQ;out vec3 vP;flat out vec4 vC;flat out float vL,vK;
 void main(){vec3 a=iA.xyz,b=iB.xyz,d=b-a;float l=max(length(d),.001);d/=l;vec3 p=mix(a,b,position.y),e=p-cameraPosition;float z=length(e);vec3 s=normalize(cross(d,e)+1e-5);
   float w=max(iA.w,z*(iB.w==2.?.0009:.0013));vQ=vec2(position.x,position.y);vL=l;vK=iB.w;vC=iC;vP=p+s*position.x*w;gl_Position=projectionMatrix*viewMatrix*vec4(vP,1.);}`,
       frag: /* glsl */ `in vec2 vQ;in vec3 vP;flat in vec4 vC;flat in float vL,vK;void main(){float x=abs(vQ.x),y=vQ.y;
@@ -33,7 +33,7 @@ void main(){vec3 a=iA.xyz,b=iB.xyz,d=b-a;float l=max(length(d),.001);d/=l;vec3 p
 
     this.mg.setAttribute('position', new T.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3)); this.mg.setIndex([0, 1, 2, 0, 2, 3]); this.mg.instanceCount = 0;
     this.mt = [attr(this.mg, 'iA', MARKS, 4), attr(this.mg, 'iB', MARKS, 4), attr(this.mg, 'iC', MARKS, 4)];
-    add(this.mg, material({ ...pre, vert: /* glsl */ `in vec4 iA,iB,iC;out vec2 vQ;out vec3 vP;flat out vec4 vC;flat out float vT;
+    add(this.mg, material({ late: true, ...pre, vert: /* glsl */ `in vec4 iA,iB,iC;out vec2 vQ;out vec3 vP;flat out vec4 vC;flat out float vT;
 void main(){vec3 n=iB.xyz,u=normalize(abs(n.y)>.9?cross(n,vec3(1.,0.,0.)):cross(n,vec3(0.,1.,0.))),v=cross(n,u);vT=uTime-iB.w;vQ=position.xy;vC=iC;vP=iA.xyz+(u*position.x+v*position.y)*iA.w+n*.015;vec4 p=projectionMatrix*viewMatrix*vec4(vP,1.);p.z-=.0006*p.w;if(vT>16.)p=vec4(2.);gl_Position=p;}`,
       frag: /* glsl */ `in vec2 vQ;in vec3 vP;flat in vec4 vC;flat in float vT;void main(){float n=texture(uNoise,vQ*.21+vP.xz*.7).r,d=length(vQ)+(n-.5)*.7;if(d>1.)discard;float f=1.-smoothstep(11.,16.,vT),hot=exp(-vT*1.9);float hole=smoothstep(.95,.15,d);vec3 c=vC.rgb*hot*(smoothstep(.75,.1,d)*3.+smoothstep(.12,.0,abs(d-.5))*1.4);outColor=vec4(applyFog(vec3(.012),vP)*hole*.8*f+c,hole*.8*f);}` }), 14);
   }

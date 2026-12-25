@@ -1,58 +1,67 @@
-// Bakes bodies, weapons, beasts and animation clips into public/realm/cast.bin
+// Bakes bodies, weapons, beasts and animation clips into public/realm/cast.bin, and what they look like up close
+// into public/realm/skin*.webp (needs Python with Pillow and numpy)
 //   node tools/bake-cast.mjs [only,these,models]
 import { deflateRawSync } from 'node:zlib';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { cpus } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import * as T from 'three';
-import { bake } from './sdf.mjs';
-import * as cast from './cast.mjs';
+import { bake, fbm, noise, smooth } from './sdf.mjs';
+import { dress } from './atlas.mjs';
+import * as things from './cast.mjs';
+import * as bodies from './bodies.mjs';
+import * as arms from './arms.mjs';
+import { BEAST, RIGS, deer, horse, wolf } from './beasts.mjs';
+
+const cast = { ...things, ...bodies, ...arms, horse, wolf, deer };
 
 const here = (p) => fileURLToPath(new URL(p, import.meta.url));
 const HUMAN = ['hips', 'spine', 'chest', 'head', 'upperarmL', 'lowerarmL', 'handL', 'slotL', 'upperarmR', 'lowerarmR', 'handR', 'slotR', 'upperlegL', 'lowerlegL', 'footL', 'toesL', 'upperlegR', 'lowerlegR', 'footR', 'toesR', 'cape0', 'cape1', 'cape2'];
 const PARENT = [-1, 0, 1, 2, 2, 4, 5, 6, 2, 8, 9, 10, 0, 12, 13, 14, 0, 16, 17, 18, 2, 20, 21];
 const JOINT = { hips: [0, 0.93, 0], spine: [0, 1.05, 0], chest: [0, 1.22, 0], head: [0, 1.56, 0], upperarm: [0.185, 1.47, -0.01], lowerarm: [0.465, 1.47, -0.01], hand: [0.735, 1.47, 0], slot: [0.8, 1.434, 0], upperleg: [0.095, 0.94, 0], lowerleg: [0.1, 0.5, 0.01], foot: [0.1, 0.095, -0.02], toes: [0.105, 0.03, 0.115], cape0: [0, 1.5, -0.13], cape1: [0, 1.14, -0.17], cape2: [0, 0.78, -0.2] };
 const joint = (b) => { const s = b.endsWith('R') ? -1 : 1, j = JOINT[b] ?? JOINT[b.slice(0, -1)]; return [j[0] * s, j[1], j[2]]; };
-const BEAST = ['body', 'rump', 'neck1', 'neck2', 'headQ', 'tail1', 'tail2', 'upperlegFL', 'lowerlegFL', 'footFL', 'upperlegFR', 'lowerlegFR', 'footFR', 'upperlegBL', 'lowerlegBL', 'footBL', 'upperlegBR', 'lowerlegBR', 'footBR'];
 
-const body = { min: [-0.95, -0.02, -0.34], max: [0.95, 1.72, 0.34], cell: 0.0085 }, head = { min: [-0.24, 1.42, -0.24], max: [0.24, 2.14, 0.28], cell: 0.0048 };
+/** Pictures come in squares of this size; whatever is small takes a quarter of one. */
+const SHEET = 768, HALF = SHEET / 2, hands = (x) => (Math.abs(x) > 0.69 ? 1.4 : 1);
+const body = { min: [-0.95, -0.02, -0.34], max: [0.95, 1.72, 0.34], cell: 0.0068, size: SHEET, fine: hands, tris: 7600, mid: 2900, lod: 1000 }, head = { min: [-0.24, 1.42, -0.24], max: [0.24, 2.14, 0.28], cell: 0.0044, size: HALF, tris: 2600, mid: 1100, lod: 330 }, tool = { size: HALF };
+const view = { size: SHEET, fine: (x) => (x > 0.7 ? 1.35 : x > 0.53 ? 1 : 0.4), min: [0.33, 1.36, -0.092], max: [0.92, 1.56, 0.082], cell: 0.002, tris: 6000, mid: 900, lod: 300, own: true };
 const RECIPES = {
-  guardian: { ...body, tris: 9000, lod: 1500 }, berserker: { ...body, tris: 9000, lod: 1500 }, arcanist: { ...body, tris: 8000, lod: 1400 }, soldier: { ...body, tris: 6000, lod: 1200 },
-  colossus: { ...body, min: [-1, -0.03, -0.42], max: [1, 1.86, 0.42], tris: 6000, lod: 1500 },
-  wolfHelm: { ...head, tris: 2600, lod: 350 }, bearHood: { ...head, tris: 3200, lod: 350 }, wizardHat: { ...head, tris: 3000, lod: 350 }, kettleHat: { ...head, tris: 2000, lod: 280 }, skullMask: { ...head, tris: 2400, lod: 320 }, ironCrown: { ...head, tris: 2400, lod: 320 },
-  sword: { min: [-0.84, 1.33, -0.14], max: [-0.68, 1.54, 0.99], cell: 0.0042, tris: 420, lod: 60 }, axe: { min: [-1.04, 1.38, -0.2], max: [-0.7, 1.49, 0.7], cell: 0.0045, tris: 700, lod: 90 }, axeL: { min: [0.56, 1.38, -0.2], max: [0.9, 1.49, 0.7], cell: 0.0045, tris: 700, lod: 90 },
-  maul: { min: [-1.02, 1.31, -0.5], max: [-0.58, 1.56, 1.1], cell: 0.0075, tris: 800, lod: 120 }, spear: { min: [-0.86, 1.38, -0.84], max: [-0.74, 1.49, 1.45], cell: 0.0055, tris: 400, lod: 60 }, staff: { min: [-0.9, 1.33, -0.9], max: [-0.7, 1.54, 1.08], cell: 0.0055, tris: 1100, lod: 110 },
-  bow: { min: [0.6, 1.39, -0.8], max: [1.02, 1.48, 0.8], cell: 0.0045, tris: 700, lod: 120 }, shield: { min: [0.22, 1.46, -0.42], max: [1.1, 1.64, 0.46], cell: 0.0065, tris: 1500, lod: 220 },
-  horse: { min: [-0.46, -0.02, -1.2], max: [0.46, 2.26, 1.55], cell: 0.0125, tris: 8000, lod: 1500, beast: true }, wolf: { min: [-0.22, -0.02, -0.86], max: [0.22, 1.04, 0.88], cell: 0.0075, tris: 3600, lod: 700, beast: true },
+  guardian: { ...body, tris: 10500, mid: 3600, lod: 1200 }, berserker: { ...body, tris: 10500, mid: 3600, lod: 1200 }, arcanist: { ...body, tris: 9500, mid: 3400, lod: 1150 }, soldier: { ...body, tris: 7800 },
+  tunic: body, dress: body, smith: body, coat: body, robe: body,
+  colossus: { ...body, min: [-1, -0.03, -0.42], max: [1, 1.86, 0.42], fine: null, tris: 7500, mid: 3600, lod: 1500 },
+  wolfHelm: head, bearHood: { ...head, tris: 3200 }, wizardHat: head, kettleHat: head, skullMask: head, ironCrown: head, sack: { ...head, tris: 1500, mid: 700, lod: 220 },
+  sword: { ...tool, span: 0.24, mid: 420, min: [-0.915, 1.405, -0.16], max: [-0.685, 1.463, 0.985], cell: 0.0024, tris: 2400, lod: 80 }, axe: { ...tool, span: 0.24, mid: 460, min: [-0.975, 1.4, -0.3], max: [-0.735, 1.468, 0.54], cell: 0.0024, tris: 2800, lod: 110 }, axeL: { ...tool, span: 0.24, mid: 460, min: [0.735, 1.4, -0.3], max: [0.975, 1.468, 0.54], cell: 0.0024, tris: 2800, lod: 110 },
+  maul: { ...tool, span: 0.3, mid: 380, min: [-0.96, 1.35, -0.5], max: [-0.64, 1.52, 1.12], cell: 0.0046, tris: 1500, lod: 120 }, spear: { ...tool, span: 0.3, mid: 220, min: [-0.86, 1.38, -0.84], max: [-0.74, 1.49, 1.45], cell: 0.0048, tris: 700, lod: 60 }, staff: { ...tool, span: 0.26, mid: 520, min: [-0.88, 1.354, -0.885], max: [-0.72, 1.514, 1.05], cell: 0.0032, tris: 3200, lod: 130 },
+  bow: { ...tool, span: 0.3, mid: 320, min: [0.6, 1.39, -0.8], max: [1.02, 1.48, 0.8], cell: 0.004, tris: 1000, lod: 120 }, shield: { size: SHEET, mid: 900, min: [0.235, 1.39, -0.405], max: [1.085, 1.64, 0.445], cell: 0.0045, tris: 4600, lod: 240 },
+  horse: { size: SHEET, mid: 4200, min: [-0.42, -0.02, -1.02], max: [0.42, 2.24, 1.55], cell: 0.0082, tris: 12500, lod: 1500, beast: true, fine: (x, y, z) => (z > 0.98 && y > 1.6 ? 1.7 : 1) }, wolf: { size: SHEET, mid: 2300, min: [-0.17, -0.015, -0.72], max: [0.17, 1.06, 0.84], cell: 0.0052, tris: 6400, lod: 750, beast: true, fine: (x, y, z) => (z > 0.52 && y > 0.78 ? 1.8 : 1) }, deer: { size: SHEET, mid: 2300, min: [-0.21, -0.015, -0.66], max: [0.21, 1.64, 0.96], cell: 0.0056, tris: 6400, lod: 750, beast: true, fine: (x, y, z) => (z > 0.6 && y > 1.25 ? 1.8 : 1) },
+  // what the hero sees of itself: only ever drawn up close, and only one of them at a time
+  guardianArm: { ...view, tris: 8200 }, berserkerArm: view, arcanistArm: view,
   arrow: { min: [-0.035, -0.035, -0.4], max: [0.035, 0.035, 0.44], cell: 0.0034, tris: 160, lod: 40, plain: true },
 };
 
-function cape() { // a cloth grid hung from the shoulders, three simulated bones long
-  const W = 11, H = 13, pos = [], nor = [], col = [], mat = [], bi = [], bw = [], idx = [];
+function cape() { // a cloth hung from the shoulders, three simulated bones long
+  const W = 24, H = 30, B = HUMAN.indexOf('cape0'), pos = [], uv = [], quat = [], bi = [], bw = [], size = HALF, relief = new Uint8Array(size * size * 4), color = new Uint8Array(size * size * 4);
+  const fold = (u, v) => (0.004 + v * 0.026) * (Math.sin(u * 19 + 0.8 + 0.9 * noise(u * 4, v * 2.2, 3)) + 0.42 * Math.sin(u * 37 + v * 2.4 + 2) * (0.6 + 0.4 * noise(u * 5, v * 3, 8))), wrinkle = (u, v) => 0.0024 * (1 - Math.abs(noise(u * 9 + v * 3, v * 26 - u * 7, 5))) ** 2 * smooth(0.0, 0.2, v);
+  const at = (u, v, fine) => { const half = 0.19 + v * 0.2, wrap = Math.pow(Math.min(1.1, Math.abs(u) * 2), 2.2) * (1 - v * 0.75) * 0.09; return [u * 2 * half, 1.53 - v * 1.12 - wrap * 0.35 + v ** 12 * 0.016 * Math.sin(u * 61), -0.135 - v * 0.09 + fold(u, v) + wrap - (fine ? wrinkle(u, v) : 0)]; };
   for (let j = 0; j <= H; j++) for (let i = 0; i <= W; i++) {
-    const u = i / W - 0.5, v = j / H, half = 0.19 + v * 0.2, fold = Math.sin(u * 21) * (0.006 + v * 0.03);
-    const wrap = Math.pow(Math.abs(u) * 2, 2.2) * (1 - v * 0.75) * 0.09;
-    pos.push(u * 2 * half, 1.53 - v * 1.12 - wrap * 0.35 + (v === 1 ? Math.sin(i * 2.7) * 0.02 : 0), -0.135 - v * 0.09 + fold + wrap);
-    const s = Math.cos(u * 21) * (0.006 + v * 0.03) * 21 / (2 * half), l = Math.hypot(s, 0.1, 1);
-    nor.push(s / l, 0.1 / l, -1 / l);
-    const c = 0.8 + 0.2 * Math.cos(u * 21) - (v > 0.93 ? 0.35 : 0); col.push(...[0.72 * c, 0.72 * c, 0.72 * c].map((q) => Math.round(Math.sqrt(q) * 255)), 255);
-    mat.push(0, Math.round((0.72 + 0.28 * Math.min(1, v * 2 + 0.3)) * 255));
-    const y = v * 3, a = Math.min(2, Math.floor(y)), f = y - a, B = HUMAN.indexOf('cape0');
-    const top = Math.max(0, 1 - v * 7), w = [Math.round(255 * top), 0, 0, 0];
-    const smoothF = Math.max(0, (f - 0.5)) * 1, k = a < 2 ? smoothF : 0;
-    w[1] = Math.round(255 * (1 - top) * (1 - k)); w[2] = 255 - w[0] - w[1];
-    bi.push(2, B + a, B + Math.min(2, a + 1), 0); bw.push(...w);
+    const u = i / W - 0.5, v = j / H, y = v * 3, k = Math.min(2, Math.floor(y)), f = y - k, top = Math.max(0, 1 - v * 7), n = f < 0.5 ? k - 1 : k + 1, side = n < 0 || n > 2 ? 0 : Math.abs(f - 0.5), w = [Math.round(255 * top), 0, 0, 0];
+    pos.push(...at(u, v)); uv.push(0.02 + (u + 0.5) * 0.96, 0.02 + v * 0.96); quat.push(127, 0, 0, 0); w[1] = Math.round(255 * (1 - top) * (1 - side)); w[2] = 255 - w[0] - w[1]; bi.push(2, B + k, B + Math.max(0, Math.min(2, n)), 0); bw.push(...w);
   }
-  const at = (i, j) => j * (W + 1) + i;
-  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) idx.push(at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j), at(i, j + 1), at(i + 1, j + 1));
-  return { n: pos.length / 3, idx: new Uint32Array(idx), low: new Uint32Array(idx), pos: new Float32Array(pos), nor: new Float32Array(nor), col: new Uint8Array(col), mat: new Uint8Array(mat), bi: new Uint8Array(bi), bw: new Uint8Array(bw) };
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = Math.max(-0.5, Math.min(0.5, ((x + 0.5) / size - 0.02) / 0.96 - 0.5)), v = Math.max(0, Math.min(1, ((y + 0.5) / size - 0.02) / 0.96)), e = 0.002, A = at(u - e, v, 1), C = at(u + e, v, 1), E = at(u, v - e, 1), G = at(u, v + e, 1), p = [C[0] - A[0], C[1] - A[1], C[2] - A[2]], q = [G[0] - E[0], G[1] - E[1], G[2] - E[2]];
+    let n = [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]]; const l = Math.hypot(...n); n = n.map((c) => c / l); const o = (y * size + x) * 4, F0 = fold(u, v) / (0.004 + v * 0.026), ao = 0.62 + 0.38 * smooth(1.2, -0.9, F0), hem = Math.min(1 - v, (0.5 - Math.abs(u)) * 0.6), line = Math.abs(hem - 0.022) < 0.0028 || Math.abs(hem - 0.034) < 0.0018, mud = smooth(0.72, 1, v + 0.12 * fbm(u * 14, v * 14, 2)), wear = 1 + 0.12 * fbm(u * 9, v * 12, 4) + 0.06 * noise(u * 60, v * 60, 1);
+    relief.set([Math.round((n[0] * 0.5 + 0.5) * 255), Math.round((-n[1] * 0.5 + 0.5) * 255), Math.round(ao * 255), Math.round((0.9 + 0.05 * noise(u * 40, v * 40, 7)) * 255)], o); const base = line ? [0.62, 0.5, 0.28] : [0.62, 0.62, 0.62], c = base.map((k, i) => (k * wear) * (1 - mud * 0.45) + [0.115, 0.083, 0.052][i] * mud * 0.45); color.set([...c.map((k) => Math.round(Math.sqrt(Math.min(1, k)) * 255)), Math.round((line ? 0.65 : 1 - 0.12 * mud) * 255)], o);
+  }
+  const grid = (s) => { const out = []; for (let j = 0; j < H; j += s) for (let i = 0; i < W; i += s) { const k = (x, y) => y * (W + 1) + x; out.push(k(i, j), k(i + s, j), k(i, j + s), k(i + s, j), k(i + s, j + s), k(i, j + s)); } return new Uint32Array(out); };
+  return { n: pos.length / 3, idx: grid(1), mid: grid(2), low: grid(6), pos: new Float32Array(pos), quat: new Int8Array(quat), uv: new Float32Array(uv), mat: new Uint8Array(pos.length / 3), bi: new Uint8Array(bi), bw: new Uint8Array(bw), size, relief, color };
 }
 
 if (!isMainThread) {
   parentPort.on('message', async (name) => {
     const r = RECIPES[name], t = Date.now(), model = name === 'axeL' ? cast.axe(1) : cast[name]();
-    const o = await bake(model, r, r.beast ? BEAST : r.plain ? ['root'] : HUMAN);
+    const o = await (r.size ? dress : bake)(model, r, r.own ? arms.ARM_BONES : r.beast ? BEAST : r.plain ? ['root'] : HUMAN);
     parentPort.postMessage({ name, o, ms: Date.now() - t });
   });
 } else {
@@ -66,7 +75,7 @@ if (!isMainThread) {
     for (let i = 0; i < nW; i++) {
       const w = new Worker(fileURLToPath(import.meta.url)); const next = () => (todo.length ? w.postMessage(todo.shift()) : w.terminate());
       w.on('error', (e) => { console.error(e); process.exit(1); });
-      w.on('message', ({ name, o, ms }) => { writeFileSync(cacheDir + name + '.json', pack(o)); console.log(name.padEnd(11), 'verts', o.n, 'tris', o.idx.length / 3, '/', o.low.length / 3, ms + 'ms'); if (!--left) done(); next(); });
+      w.on('message', ({ name, o, ms }) => { writeFileSync(cacheDir + name + '.json', pack(o)); console.log(name.padEnd(11), o.info ?? `${o.n} verts, ${o.idx.length / 3}/${o.low.length / 3} tris`, ms + 'ms'); if (!--left) done(); next(); });
       next();
     }
   });
@@ -106,17 +115,32 @@ if (!isMainThread) {
   }
 
   // ---- container ---------------------------------------------------------------
-  const chunks = [], meta = { human: { bones: HUMAN, parent: PARENT, rest: restLocal.map((q) => q.toArray().map((v) => +v.toFixed(6))), offset: offset.map((v) => v.toArray().map((x) => +x.toFixed(5))), animated: NB }, beast: BEAST, clips, frames: frames.length, meshes: {} };
+  const chunks = [], meta = { human: { bones: HUMAN, parent: PARENT, rest: restLocal.map((q) => q.toArray().map((v) => +v.toFixed(6))), offset: offset.map((v) => v.toArray().map((x) => +x.toFixed(5))), animated: NB }, beast: BEAST, rigs: RIGS, hand: arms.HAND, clips, frames: frames.length, meshes: {} };
   /** 16-bit delta stream split into low and high bytes: deflates far better. */
   const put16 = (get, count, stride) => { const lo = Buffer.alloc(count * stride), hi = Buffer.alloc(count * stride); for (let c = 0; c < stride; c++) { let p = 0; for (let i = 0; i < count; i++) { const v = get(i, c), d = (v - p) & 0xffff, z = ((d << 1) ^ (d & 0x8000 ? 0xffff : 0)) & 0xffff; lo[c * count + i] = z & 255; hi[c * count + i] = z >> 8; p = v; } } chunks.push(lo, hi); };
   const put8 = (a, count, stride) => { const o = Buffer.alloc(count * stride); for (let c = 0; c < stride; c++) { let p = 0; for (let i = 0; i < count; i++) { const v = a[i * stride + c]; o[c * count + i] = (v - p) & 255; p = v; } } chunks.push(o); };
   put16((i, c) => (c < 3 ? Math.round(frames[i][c] * 8192) : Math.round(frames[i][c] * 32767)) & 0xffff, frames.length, 3 + NB * 3);
-  const all = { ...Object.fromEntries(names.map((n) => [n, unpack(readFileSync(cacheDir + n + '.json', 'utf8'))])), cape: cape() };
+  const all = { ...Object.fromEntries(names.map((n) => [n, unpack(readFileSync(cacheDir + n + '.json', 'utf8'))])), cape: cape() }; for (const [n, o] of Object.entries(all)) { const k = bodies.tuck(n, o, HUMAN); bodies.gird(n, o); const v = bodies.veil(n, o); if (k) console.log(n.padEnd(11), k + ' of ' + o.n + ' vertices move with the cloth over them, ' + v + ' lie under it'); }
+  // a sheet for each big picture, four small ones to a sheet
+  const sheets = [], small = [], own = names.filter((n) => RECIPES[n].own); for (const [name, o] of Object.entries(all)) if (o.size && !own.includes(name)) { const q = o.size === SHEET ? { sheet: sheets.push([]) - 1, x: 0, y: 0 } : null; if (q) { o.at = q; sheets[q.sheet].push(name); } else small.push(name); }
+  small.forEach((name, i) => { if (i % 4 === 0) sheets.push([]); all[name].at = { sheet: sheets.length - 1, x: (i % 2) * HALF, y: ((i >> 1) % 2) * HALF }; sheets[sheets.length - 1].push(name); });
+  for (const name of own) all[name].at = { sheet: sheets.length + own.indexOf(name), x: 0, y: 0 };
+  const total = sheets.length + own.length, C = Buffer.alloc(total * SHEET * SHEET * 4), R = Buffer.alloc(total * SHEET * SHEET * 4, 128); for (const o of Object.values(all)) if (o.at) for (let y = 0; y < o.size; y++) { const to = ((o.at.sheet * SHEET + o.at.y + y) * SHEET + o.at.x) * 4, from = y * o.size * 4; Buffer.from(o.color.buffer, o.color.byteOffset + from, o.size * 4).copy(C, to); Buffer.from(o.relief.buffer, o.relief.byteOffset + from, o.size * 4).copy(R, to); }
+  writeFileSync(cacheDir + 'sheets.raw', Buffer.concat([C, R])); const py = spawnSync('python', [here('./pack-skins.py'), cacheDir + 'sheets.raw', String(sheets.length), String(SHEET), here('../public/realm/'), ...own], { stdio: 'inherit' }); if (py.status) process.exit(1); meta.sheets = sheets.length;
+  /** Thinning a piece out leaves a sliver facing inwards here and there: turn it round. */
+  const outward = (o, ix) => {
+    const N = (i) => { const [x, y, z, w] = o.quat.subarray(i * 4, i * 4 + 4), l = x * x + y * y + z * z + w * w || 1; return [(2 * (x * z + y * w)) / l, (2 * (y * z - x * w)) / l, 1 - (2 * (x * x + y * y)) / l]; }, P = (i, c) => o.pos[i * 3 + c]; let turned = 0;
+    for (let t = 0; t < ix.length; t += 3) { const [a, b, c] = ix.subarray(t, t + 3), u = [0, 1, 2].map((k) => P(b, k) - P(a, k)), v = [0, 1, 2].map((k) => P(c, k) - P(a, k)), g = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], n = [N(a), N(b), N(c)]; if (g.reduce((s, q, k) => s + q * (n[0][k] + n[1][k] + n[2][k]), 0) < 0) { ix[t + 1] = c; ix[t + 2] = b; turned++; } }
+    return turned;
+  };
   for (const [name, o] of Object.entries(all)) {
     const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < o.n * 3; i++) { lo[i % 3] = Math.min(lo[i % 3], o.pos[i]); hi[i % 3] = Math.max(hi[i % 3], o.pos[i]); }
     const s = Math.max(...hi.map((v, i) => v - lo[i])) / 65535;
-    meta.meshes[name] = { n: o.n, i: o.idx.length, l: o.low.length, o: lo.map((v) => +v.toFixed(5)), s };
+    meta.meshes[name] = { n: o.n, i: o.idx.length, l: o.low.length, o: lo.map((v) => +v.toFixed(5)), s, ...(o.at ? { d: o.mid.length, k: Math.min(o.at.sheet, sheets.length) } : {}), ...(own.includes(name) ? { v: 1 } : {}) };
     put16((i, c) => Math.round((o.pos[i * 3 + c] - lo[c]) / s), o.n, 3);
+    if (o.at) {
+      outward(o, o.mid); outward(o, o.low); put8(o.quat, o.n, 4); put16((i, c) => Math.round(((o.uv[i * 2 + c] * o.size + (c ? o.at.y : o.at.x)) / SHEET) * 65535), o.n, 2); put8(o.mat, o.n, 1); put8(o.bi, o.n, 4); put8(o.bw, o.n, 4); put16((i) => o.idx[i], o.idx.length, 1); put16((i) => o.mid[i], o.mid.length, 1); put16((i) => o.low[i], o.low.length, 1); continue;
+    }
     const nn = new Uint8Array(o.n * 2); for (let i = 0; i < o.n; i++) { let [x, y, z] = o.nor.subarray(i * 3, i * 3 + 3); const l = Math.abs(x) + Math.abs(y) + Math.abs(z); x /= l; y /= l; if (z < 0) [x, y] = [(1 - Math.abs(y)) * (x < 0 ? -1 : 1), (1 - Math.abs(x)) * (y < 0 ? -1 : 1)]; nn[i * 2] = Math.round((x * 0.5 + 0.5) * 255); nn[i * 2 + 1] = Math.round((y * 0.5 + 0.5) * 255); }
     put8(nn, o.n, 2); put8(o.col, o.n, 4); put8(o.mat, o.n, 2); put8(o.bi, o.n, 4); put8(o.bw, o.n, 4);
     put16((i) => o.idx[i], o.idx.length, 1); put16((i) => o.low[i], o.low.length, 1);

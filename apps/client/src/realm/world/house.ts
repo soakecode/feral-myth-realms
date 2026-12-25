@@ -1,0 +1,50 @@
+import { Builder, M, type Hole, type TintIn } from '../gfx/build.js';
+import { barrel, crate } from './props.js';
+import { flight, hang, indoors, Plan, wall, type Trade } from './rooms.js';
+
+const LIME: TintIn[] = [[1.32, 1.27, 1.15], [1.28, 1.14, 0.94], [1.2, 1.2, 1.14], [1.3, 1.08, 0.86]];
+/** Frame, panes and shutters, over an opening of the wall. */
+export function windowAt(b: Builder, x: number, y: number, z: number, w = 0.8, h = 1, shutters = true) {
+  const g = z - 0.13; b.quad([x - w / 2, y, g], [x + w / 2, y, g], [x + w / 2, y + h, g], [x - w / 2, y + h, g], [0, 0, 1], M.glow, [0.4 + b.r(), 0.4 + b.r(), 0.4 + b.r()], undefined, undefined, 'none');
+  b.box(x, y - 0.1, z + 0.03, w + 0.28, 0.11, 0.22, M.wood, { t: 0.75, along: true }); b.box(x, y + h, z + 0.02, w + 0.22, 0.12, 0.12, M.wood, { t: 0.75, along: true });
+  for (const s of [-1, 1]) b.box(x + s * (w / 2 + 0.05), y, z + 0.02, 0.1, h, 0.1, M.wood, { t: 0.75 });
+  b.box(x, y, g + 0.03, 0.05, h, 0.05, M.wood, { t: 0.6 }); b.box(x, y + h * 0.52, g + 0.03, w, 0.05, 0.05, M.wood, { t: 0.6 });
+  if (shutters) for (const s of [-1, 1]) { const c = x + s * (w * 0.76 + 0.12); b.box(c, y, z + 0.05, w * 0.48, h, 0.045, M.wood, { t: [0.62, 0.8, 0.86] }); for (const k of [0.18, 0.76]) b.box(c, y + h * k, z + 0.08, w * 0.46, 0.06, 0.03, M.wood, { t: [0.5, 0.66, 0.72] }); }
+}
+const SIGNS: Partial<Record<Trade, TintIn>> = { tavern: [1.3, 0.9, 0.35], bakery: [1.4, 1.05, 0.6], store: [0.5, 0.75, 1], smith: [0.7, 0.7, 0.75], healer: [0.5, 1, 0.5], study: [1, 0.85, 1.2], fisher: [0.55, 0.85, 1], chapel: [1.3, 1.25, 1] };
+const NAMES: Partial<Record<Trade, string>> = { home: 'Casa', tavern: 'Taberna', bakery: 'Tahona', store: 'Almacén', smith: 'Herrería', healer: 'Casa de curas', farm: 'Casa de labranza', barracks: 'Cuartel', chapel: 'Ermita', study: 'Casa del concejo', fisher: 'Casa de pescadores', lodge: 'Barracón', kitchen: 'Cocinas', armoury: 'Armería' };
+/** A house to walk into: timber or stone walls with real openings, a floor for every storey, stairs, a hearth and the roof left open above. */
+export function house(b: Builder, w: number, d: number, floors: number, o: { roof?: number; wall?: TintIn; stone?: boolean; chimney?: boolean; kind?: Trade; name?: string; bare?: boolean } = {}): Plan {
+  const roof = o.roof ?? M.tile, wt = o.wall ?? LIME[Math.floor(b.r() * 4)], F = 2.65, B = 0.5, th = 0.26, jut = floors > 1 ? 0.32 : 0, top = B + floors * F, rise = d * (roof === M.thatch ? 0.52 : 0.46), end = b.r() < 0.5 ? -1 : 1, kind = o.kind ?? 'home', stone = !!o.stone, holes: Hole[][][] = [], st = flight(w, th, F, end); let door = 0;
+  for (let f = 0; f < floors; f++) { const j = f ? jut : 0, W = w + j * 2, D = d + j * 2, sides: Hole[][] = []; for (let side = 0; side < 4; side++) { const l = side % 2 ? D : W, n = Math.max(2, Math.round(l / 1.45)), g = l / n, front = side === 0 && !f, at = front ? Math.floor(n / 2) : -1, out: Hole[] = []; for (let k = 0; k < n; k++) { const x = -l / 2 + (k + 0.5) * g; if (k === at) { door = x; out.push({ x, y: 0, w: Math.min(1.08, g - 0.3), h: 2.1, door: true }); } else if (k > 0 && k < n - 1 && (k + f + side) % 2 === (front ? (at + 1) % 2 : 0) && !(side === (end > 0 ? 1 : 3) && Math.abs(x) < 1.2) && !(side === 2 && f < floors - 1 && -x > Math.min(st.x0, st.x1) - 0.5 && -x < Math.max(st.x0, st.x1) + 0.5)) out.push({ x, y: 0.95, w: Math.min(0.72, g * 0.5), h: 0.95 }); } sides.push(out); } holes.push(sides); }
+  const P = new Plan(b, kind, w / 2 + jut, d / 2 + jut, B, top + rise, (n, p) => indoors(n, p, { w, d, floors, F, B, th, rise, jut, end, holes, door, wall: wt, stone, kind })); P.name = o.name ?? NAMES[kind] ?? 'Casa'; P.storeys = Array.from({ length: floors }, (_, f) => ({ y: b.here().y + B + f * F })); P.area = w * d;
+  b.box(0, -1.5, 0, w + 0.3, 2, d + 0.3, M.stone, { t: 0.95, solid: true }); b.plot(0, 0, w + 0.9, d + 0.9);
+  for (let f = 0; f < floors; f++) {
+    const j = f ? jut : 0, W = w + j * 2, D = d + j * 2, y = B + f * F, layer = stone && !f ? M.stone : M.plaster, tint = stone && !f ? 1 : wt, wood = 0.62;
+    for (let side = 0; side < 4; side++) b.in(0, y, 0, (side * Math.PI) / 2, () => {
+      const l = side % 2 ? D : W, z = (side % 2 ? W : D) / 2, n = Math.max(2, Math.round(l / 1.45)), g = l / n; wall(b, l, F, z, th, holes[f][side], layer, tint);
+      if (layer === M.plaster) {
+        for (let k = 0; k <= n; k++) b.box(Math.max(-l / 2 + 0.1, Math.min(l / 2 - 0.1, -l / 2 + k * g)), 0, z + 0.02, k === 0 || k === n ? 0.24 : 0.17, F, 0.09, M.wood, { t: wood });
+        b.box(0, F - 0.2, z + 0.03, l + 0.1, 0.22, 0.12, M.wood, { t: wood, along: true }); const q = holes[f][side].find((h) => h.door); for (const [a, c] of q ? [[-l / 2, q.x - q.w / 2], [q.x + q.w / 2, l / 2]] : [[-l / 2, l / 2]]) b.box((a + c) / 2, 0, z + 0.03, c - a, 0.2, 0.1, M.wood, { t: wood, along: true });
+        for (const s of [0, n - 1]) { const a = -l / 2 + s * g, up = s === 0; b.beam([up ? a + 0.1 : a + g - 0.1, 0.2, z + 0.02], [up ? a + g - 0.1 : a + 0.1, F - 0.2, z + 0.02], 0.08, M.wood, wood, 0.16); }
+      }
+      if (f) { b.box(0, -0.05, z - 0.18, l, 0.05, 0.4, M.wood, { t: 0.5, along: true }); if (side % 2 === 0) for (let k = 0; k <= Math.floor(l / 0.9); k++) b.box(-l / 2 + 0.12 + (k * (l - 0.24)) / Math.floor(l / 0.9), -0.22, z - 0.16, 0.16, 0.2, 0.5, M.wood, { t: 0.55 }); }
+      for (const q of holes[f][side]) if (!q.door) windowAt(b, q.x, q.y, z + 0.03, q.w, q.h, f === 0 && g > 1.3); else {
+        for (const s of [-1, 1]) b.box(q.x + s * (q.w / 2 + 0.09), 0, z + 0.03, 0.18, q.h, 0.22, M.wood, { t: 0.55 }); b.box(q.x, q.h, z + 0.03, q.w + 0.42, 0.2, 0.26, M.wood, { t: 0.55, along: true }); b.box(q.x, -0.04, z - 0.1, q.w, 0.06, 0.4, M.wood, { t: 0.7, along: true });
+        b.box(q.x, -1.4, z + 0.5, q.w + 0.7, 1.22, 0.62, M.stone, { solid: true }); b.box(q.x, -1.4, z + 1, q.w + 1.1, 1.05, 0.56, M.stone, { solid: true, t: 0.92 }); hang(b, P, q.x, 0, z - 0.1, q.w, q.h);
+        if (!o.bare && !stone) { const a = 0.95, c = q.w / 2 + 0.42; for (const s of [-1, 1]) { b.beam([q.x + s * (c - 0.1), 1.75, z + 0.05], [q.x + s * (c - 0.1), 2.42, z + a - 0.12], 0.09, M.wood, 0.55); b.beam([q.x + s * (c - 0.1), 2.44, z], [q.x + s * (c - 0.1), 2.44, z + a], 0.09, M.wood, 0.55); } b.quad([q.x - c, 2.44, z + a + 0.1], [q.x + c, 2.44, z + a + 0.1], [q.x + c, 2.86, z], [q.x - c, 2.86, z], [0, 0.92, 0.38], roof, 1, [0, 0, c * 2, 0, c * 2, -1.15, 0, -1.15]); b.quad([q.x - c, 2.4, z + a + 0.1], [q.x + c, 2.4, z + a + 0.1], [q.x + c, 2.82, z], [q.x - c, 2.82, z], [0, -0.92, -0.38], M.wood, 0.6, [0, 0, c * 2, 0, c * 2, -1.15, 0, -1.15], [0.5, 0.5, 0.5, 0.5]); }
+        const sg = SIGNS[kind]; if (sg) { const x = q.x + q.w / 2 + 1; b.beam([x, 2.5, z], [x, 2.5, z + 1.05], 0.08, M.wood, 0.5); b.beam([x, 2.05, z], [x, 2.48, z + 0.5], 0.06, M.wood, 0.5); for (const k of [0.4, 0.88]) b.box(x, 2.34, z + k, 0.02, 0.14, 0.02, M.iron); b.box(x, 1.74, z + 0.64, 0.05, 0.6, 0.66, M.wood, { t: 0.8 }); for (const s of [-1, 1]) emblem(b, kind, x + s * 0.04, 1.78, z + 0.64, sg); }
+      }
+    });
+  }
+  b.gable(w + jut * 2, d + jut * 2, top, rise, roof, M.plaster, { wt, over: 0.6 }); const half = d / 2 + jut, N = 6; for (let k = 0; k < N; k++) for (const s of [-1, 1]) b.solid(0, top + (rise * (N - 1 - k)) / N, s * half * ((k + 0.5) / N), w + jut * 2 + 0.4, rise / N + 0.22, half / N + (k === N - 1 ? 0.9 : 0.02)); for (const s of [-1, 1]) for (let k = 0; k < 3; k++) b.solid(s * (w / 2 + jut - 0.1), top + (rise * k) / 3, 0, 0.2, rise / 3, half * 2 * (1 - (k + 0.35) / 3));
+  if (o.chimney !== false) { const x = end * (w / 2 + 0.19); b.box(x, -1.5, 0, 0.62, top + rise * 0.2 + 1.5, 1.6, M.stone, { solid: true, t: 0.95 }); b.box(x, top + rise * 0.2, 0, 0.6, 0.3, 1.25, M.stone, { t: 0.9 }); b.box(x, top + rise * 0.2 + 0.3, 0, 0.58, rise * 0.8 + 0.7, 0.85, M.stone, { solid: true }); b.box(x, top + rise + 1, 0, 0.76, 0.18, 1.05, M.stone, { t: 0.8 }); P.smoke = b.w([x, top + rise + 1.25, 0]); }
+  if (!o.bare) lean(b, w, d, -end, door); return P;
+}
+function emblem(b: Builder, k: Trade, x: number, y: number, z: number, t: TintIn) { const p = (dy: number, dz: number, h: number, w: number, c: TintIn = t) => b.box(x, y + dy, z + dz, 0.03, h, w, M.plaster, { t: c }); if (k === 'tavern') { p(0.1, 0.04, 0.3, 0.22); p(0.38, 0.04, 0.09, 0.27, [1.7, 1.65, 1.5]); p(0.16, -0.12, 0.18, 0.06); } else if (k === 'bakery') { p(0.14, 0, 0.2, 0.36); p(0.32, 0, 0.08, 0.24); } else if (k === 'healer') { p(0.08, 0, 0.42, 0.12); p(0.22, 0, 0.13, 0.4); } else if (k === 'fisher') { p(0.18, 0.04, 0.18, 0.32); p(0.14, -0.2, 0.26, 0.09); } else if (k === 'store') { p(0.42, 0, 0.05, 0.46); p(0.08, -0.17, 0.1, 0.18); p(0.08, 0.17, 0.1, 0.18); p(0.05, 0, 0.42, 0.04); } else if (k === 'study') { p(0.12, 0, 0.32, 0.4); p(0.12, 0, 0.34, 0.03, 0.4); } else if (k === 'chapel') { for (const s of [-1, 1]) { p(0.2, s * 0.1, 0.26, 0.05); p(0.42, s * 0.17, 0.05, 0.12); } p(0.06, 0, 0.16, 0.16); } else { p(0.24, 0, 0.12, 0.42); p(0.08, 0, 0.18, 0.16); } }
+/** What gathers against the walls of a lived-in house. */
+function lean(b: Builder, w: number, d: number, side: number, door: number) {
+  const x = side * (w / 2 + 0.42), g = (px: number, pz: number) => b.ground(px, pz); if (b.r() < 0.75) { for (let k = 0; k < 4; k++) for (let i = 0; i < 9 - (k % 2); i++) { const z = -1.4 + i * 0.32 + (k % 2) * 0.16, y = g(x, z) + 0.15 + k * 0.27; b.beam([x - 0.3, y, z], [x + 0.32, y, z], 0.25, M.bark, 0.8 + b.r() * 0.5, 0.25); } b.solid(x, -1, -0.1, 0.66, 1 + g(x, 0) + 1.2, 2.9); b.beam([x - side * 0.4, 1.95, -1.6], [x - side * 0.4, 1.95, 1.4], 0.08, M.wood); }
+  else { barrel(b, x + side * 0.05, 0.6); barrel(b, x + side * 0.05, 1.3); crate(b, x + side * 0.1, -0.5, 0.7); }
+  const bx = door + (door > 0 ? -1 : 1) * 2.05, bz = d / 2 + 0.42, by = g(bx, bz); b.box(bx, by + 0.4, bz, 1.5, 0.06, 0.36, M.wood, { along: true, t: 0.9 }); for (const s of [-0.6, 0.6]) b.box(bx + s, by - 0.2, bz, 0.12, 0.62, 0.32, M.wood, { t: 0.7 }); b.solid(bx, by - 0.2, bz, 1.5, 0.66, 0.36); b.perch('seat', bx, by + 0.45, bz + 0.02, 0);
+}

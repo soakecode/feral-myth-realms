@@ -64,6 +64,65 @@ w = (np.sin(X * np.pi * 2 * 128) * .5 + .5) * .5 + (np.sin(Y * np.pi * 2 * 128) 
 L.append((np.clip(tint(np.clip(st * 1.4 - .2, 0, 1), [.42, .37, .29], [.66, .60, .49]) * (.86 + .14 * w[..., None]), 0, 1), np.clip(w * .1 + st * .7, 0, 1)))
 assert len(L) == 13
 while len(L) < 16: L.append((np.zeros((S, S, 3), np.float32), np.zeros((S, S), np.float32)))
+# ---- grounds drawn from scratch: trodden earth, dead leaves, a stony track, moss with clover --------------------
+rng = np.random.default_rng(41)
+def cells(n, jit=.9):
+    """Nearest and second nearest of n×n scattered points, on a torus: distances, and a random number per point."""
+    P = rng.random((n, n, 2)) * jit + (1 - jit) / 2; R = rng.random((n, n)).astype(np.float32); u, v = X * n, Y * n; iu, iv = u.astype(int), v.astype(int); a = np.full((S, S), 9., np.float32); b = a.copy(); w = np.zeros((S, S), np.float32)
+    for dj in (-1, 0, 1):
+        for di in (-1, 0, 1):
+            ci, cj = iu + di, iv + dj; q = P[cj % n, ci % n]; d = np.hypot(ci + q[..., 0] - u, cj + q[..., 1] - v).astype(np.float32); near = d < a; b = np.where(near, a, np.minimum(b, d)); w = np.where(near, R[cj % n, ci % n], w); a = np.where(near, d, a)
+    return a, b, w
+def stones(n, share, soft=.16):
+    a, b, w = cells(n); on = w < share; k = w / max(share, 1e-6); dome = np.clip((b - a) / soft, 0, 1) ** .6 * np.clip(1.25 - a / (.42 + .3 * k), 0, 1); return np.where(on, dome, 0).astype(np.float32), k
+def put(c, h, dome, tone, up): m = np.clip(dome * 3.2 - .35, 0, 1)[..., None]; return c * (1 - m) * (1 - .35 * np.clip(dome * 6, 0, 1)[..., None] * (1 - m)) + tone * (.62 + .5 * dome[..., None]) * m, np.maximum(h, up * dome)
+def earth(dark, light):
+    a = noise(5, 6); k = noise(34, 3); g = rng.random((S, S)).astype(np.float32); g = np.asarray(Image.fromarray((g * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(.9))) / 255.
+    h = .30 + .22 * (a - .5) + .20 * (k - .5) + .5 * (g - .5); return tint(np.clip(a * .8 + k * .45 + (g - .5) * 1.5 - .12, 0, 1), dark, light), np.clip(h, 0, 1).astype(np.float32)
+grit = lambda k: tint(k, [.36, .325, .28], [.60, .555, .48])
+# earth that feet have packed hard, with grit pressed into it and the odd pebble
+c, h = earth([.255, .195, .135], [.46, .37, .265]); d, k = stones(46, .15); c, h = put(c, h, d, grit(k) * .86, .55); d, k = stones(17, .06); c, h = put(c, h, d, grit(k) * .84, .8); L[3] = (even(np.clip(c, 0, 1).astype(np.float32), .7), h.astype(np.float32))
+# lime plaster: trowel marks and weather, nothing the eye can pick out twice on the same wall
+a = noise(3, 6); k = noise(26, 3); t = noise(4, 5, 7, 1); pit, _ = stones(72, .018, .4); L[9] = (np.clip(tint(np.clip(a * 1.2 + t * .35 - .28, 0, 1), [.545, .475, .365], [.75, .69, .575]) * (.9 + .15 * k[..., None]) * (1 - .1 * pit[..., None]), 0, 1).astype(np.float32), np.clip(.5 + .3 * (a - .5) + .3 * (t - .5) + .22 * (k - .5) - .16 * pit, 0, 1).astype(np.float32))
+Q = 4
+def drawn(c, h, items):
+    """Paints shapes on colour and height, each shaded along its own axis and wrapped around the edges."""
+    from PIL import ImageDraw
+    ci = Image.fromarray((np.clip(c, 0, 1) * 255).astype(np.uint8)).resize((S * Q, S * Q), Image.BICUBIC); hi = Image.fromarray((np.clip(h, 0, 1) * 255).astype(np.uint8)).resize((S * Q, S * Q), Image.BICUBIC); dc, dh = ImageDraw.Draw(ci), ImageDraw.Draw(hi)
+    for poly, col, up in items:
+        P = np.asarray(poly) * S * Q; lo, hi2 = P.min(0), P.max(0); fc = tuple(int(np.clip(v, 0, 1) * 255) for v in col); fh = int(np.clip(up, 0, 1) * 255)
+        for ox in (-1, 0, 1):
+            for oy in (-1, 0, 1):
+                o = np.array([ox, oy]) * S * Q
+                if (hi2 + o < 0).any() or (lo + o > S * Q).any(): continue
+                pts = [tuple(v) for v in P + o]; dc.polygon(pts, fill=fc); dh.polygon(pts, fill=fh)
+    f = lambda im: np.asarray(im.resize((S, S), Image.BOX)).astype(np.float32) / 255; return f(ci), f(hi)
+def leaf(x, y, l, a, col, up, lobes=0, wide=.34, curl=0):
+    """Two halves and a rib: one side catches more light than the other."""
+    n = 9; t = np.linspace(0, 1, n); w = np.sin(np.pi * t ** .8) ** .9 * wide * (1 + (.32 * np.sin(t * np.pi * 2 * lobes) if lobes else 0)); bend = curl * t * t; ca, sa = np.cos(a), np.sin(a)
+    at = lambda u, v: np.stack([x + (u * ca - v * sa) * l, y + (u * sa + v * ca) * l], -1); mid = at(t - .5, bend); lit = .5 + .5 * np.cos(a + 2.2); out = []
+    for s, k in ((1, .78 + .44 * lit), (-1, 1.2 - .44 * lit)): side = at(t - .5, bend + s * w); out.append((np.concatenate([mid, side[::-1]]), np.array(col) * k, up * (.86 if s > 0 else 1)))
+    rib = at(t - .5, bend + .014); out.append((np.concatenate([mid, rib[::-1]]), np.array(col) * .55, up * .8)); return out
+def twig(x, y, l, a, r, col, up): n = 6; t = np.linspace(0, 1, n); w = np.cumsum(rng.normal(0, .05, n)); ca, sa = np.cos(a), np.sin(a); at = lambda u, v: np.stack([x + (u * ca - v * sa) * l, y + (u * sa + v * ca) * l], -1); return [(np.concatenate([at(t, w + r / l), at(t, w - r / l * .2)[::-1]]), np.array(col) * 1.15, up), (np.concatenate([at(t, w), at(t, w - r / l)[::-1]]), np.array(col) * .6, up * .8)]
+DEAD = np.array([[.33, .215, .115], [.40, .265, .135], [.26, .17, .10], [.47, .33, .16], [.36, .185, .095], [.22, .155, .10], [.43, .34, .20], [.30, .235, .13]])
+c, h = earth([.10, .072, .045], [.22, .16, .10]); it = []
+for i in range(2300):
+    z = i / 2300; f = .5 + .62 * z; col = DEAD[rng.integers(len(DEAD))] * (f + rng.random() * .22)
+    it += leaf(rng.random(), rng.random(), (.024 + .022 * rng.random()), rng.random() * 6.283, col, .22 + .72 * z, 3 if rng.random() < .5 else 0, .24 + .14 * rng.random(), rng.normal(0, .16))
+    if i % 22 == 0: it += twig(rng.random(), rng.random(), .05 + .13 * rng.random(), rng.random() * 6.283, .0013 + .0016 * rng.random(), [.27, .205, .145], .35 + .6 * z)
+    if i % 9 == 0: it += leaf(rng.random(), rng.random(), .016 + .012 * rng.random(), rng.random() * 6.283, np.array([.17, .215, .075]) * (f + .3), .3 + .66 * z, 0, .3)
+c, h = drawn(c, h, it); L[13] = (even(c, .8), even(h, .6))
+# a track of small stones, worn round and bedded in dust
+c, h = earth([.27, .215, .155], [.44, .365, .27])
+for n, s, u in ((40, .62, .55), (24, .42, .75), (13, .20, 1.)): d, k = stones(n, s); c, h = put(c, h, d, grit(k) * [1, .985, .95], u)
+L[14] = (even(np.clip(c, 0, 1).astype(np.float32), .7), h.astype(np.float32))
+# cushions of moss with clover growing through them
+a, b, w = cells(20); cush = np.clip(1.05 - a * 1.05, 0, 1) ** .7; f = noise(60, 2); m = noise(5, 4); c = tint(np.clip(cush * .75 + f * .55 - .3, 0, 1), [.075, .105, .032], [.275, .325, .095]) * (.8 + .4 * m[..., None]); h = np.clip(cush * .55 + (f - .5) * .4, 0, 1); it = []
+for i in range(2600):
+    x, y, r, z = rng.random(), rng.random(), .0056 + .004 * rng.random(), i / 2600; o = rng.random() * 6.283
+    if rng.random() > .2 + 1.1 * w[int(y * S), int(x * S)]: continue
+    for k in range(3): an = o + k * 2.094; it += leaf(x + np.cos(an) * r, y + np.sin(an) * r, r * 2.1, an, np.array([.17, .29, .085]) * (.6 + .6 * z + .25 * rng.random()), .45 + .5 * z, 0, .44)
+c, h = drawn(c, h, it); L[15] = (even(c, .7), even(h, .5))
 def atlas(size, qc, qh, tag):
     C = np.zeros((4 * S, 4 * S, 3), np.float32); H = np.zeros((4 * S, 4 * S), np.float32)
     for i, (c, h) in enumerate(L): y, x = i // 4 * S, i % 4 * S; C[y:y + S, x:x + S] = c; H[y:y + S, x:x + S] = h
