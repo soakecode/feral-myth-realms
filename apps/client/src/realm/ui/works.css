@@ -19,7 +19,7 @@
 .works-cell i.f{background:linear-gradient(135deg,#d6dde6,#6d7782);border-radius:2px}
 .works-keys{display:flex;gap:14px;font-size:14px;font-weight:600}
 .works-keys span{display:flex;gap:6px;align-items:center}
-.works-keys kbd{display:inline-grid;place-items:center;min-width:22px;height:21px;padding:0 6px;border-radius:5px;background:#f0e4c9;color:#1d150c;font:800 12.5px 'Alegreya Sans','Segoe UI',sans-serif;text-shadow:none;box-shadow:0 2px 0 #9c8a65}
+.works-keys kbd{display:inline-grid;place-items:center;min-width:22px;height:21px;padding:0 6px;border-radius:5px;background:#f0e4c9;color:#1d150c;font:800 12.5px Mando,'Alegreya Sans','Segoe UI',sans-serif;font-variant-numeric:lining-nums;text-shadow:none;box-shadow:0 2px 0 #9c8a65}
 @keyframes works-in{from{opacity:0;transform:translateX(-50%) translateY(10px)}}
 @media(max-width:640px){.works-row{gap:4px}.works-cell{width:11vw}.works-keys{display:none}}
 @media(prefers-reduced-motion:reduce){.works{animation:none}}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { curve, PAD_KEYS } from '../src/realm/game/pad';
+import { caps, curve, PAD_KEYS, sony } from '../src/realm/game/pad';
 import { dread, relief } from '../src/realm/game/tactics';
 import { SPECS } from '../src/realm/game/defs';
 import { SHOUTS } from '../src/realm/game/voice';
@@ -32,6 +32,15 @@ describe('el mando', () => {
   it('la palanca suelta no mueve nada', () => { for (const [x, y] of [[0, 0], [0.1, 0.05], [-0.09, 0.09]]) expect(curve(x, y)).toEqual([0, 0]); });
   it('a fondo llega a uno y no se pasa', () => { for (let a = 0; a < 6.28; a += 0.2) { const [x, y] = curve(Math.cos(a), Math.sin(a)); expect(Math.hypot(x, y)).toBeCloseTo(1, 5); } });
   it('crece sin saltos y conserva la dirección', () => { let last = 0; for (let l = 0; l <= 1; l += 0.01) { const [x, y] = curve(l * 0.6, l * 0.8), v = Math.hypot(x, y); expect(v).toBeGreaterThan(last - 1e-9); expect(v - last).toBeLessThan(0.04); if (v) expect(y / x).toBeCloseTo(4 / 3, 5); last = v; } });
+  it('distingue un mando de PlayStation por su fabricante', () => {
+    expect(sony('Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 05c4)')).toBe(4); expect(sony('Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)')).toBe(4); expect(sony('054c-09cc-Wireless Controller')).toBe(4); expect(sony('DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 0ce6)')).toBe(5);
+    for (const id of ['Xbox 360 Controller (XInput STANDARD GAMEPAD)', 'Xbox Wireless Controller (STANDARD GAMEPAD Vendor: 045e Product: 0b13)', 'xinput', 'Wireless Controller', '']) expect(sony(id)).toBe(0);
+  });
+  it('los rótulos son los del mando que se tiene en la mano', () => {
+    expect(caps('LB + A B X', 4)).toBe('L1 + ✕ ○ □'); expect(caps(' (LB y Menú)', 4)).toBe(' (L1 y Options)'); expect(caps('Vista', 4)).toBe('Share'); expect(caps('Vista', 5)).toBe('Crear'); expect(caps('Vista de mando', 4)).toBe('Vista de mando'); expect(caps('Avatar, con la furia llena', 4)).toBe('Avatar, con la furia llena');
+    for (const [k, t] of PAD_KEYS) { expect(caps(k, 0) + caps(t, 0)).toBe(k + t); expect(caps(k, 4) + ' ' + caps(t, 4)).not.toMatch(/(^|[^\p{L}])([LR][BT]|[ABXY]|Menú)(?!\p{L})/u); }
+    expect(new Set(PAD_KEYS.map(([k]) => caps(k, 4))).size).toBe(PAD_KEYS.length);
+  });
   it('cada botón se explica una vez', () => { expect(new Set(PAD_KEYS.map(([k]) => k)).size).toBe(PAD_KEYS.length); });
 });
 

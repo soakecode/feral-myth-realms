@@ -9,7 +9,7 @@
 .c-set [data-r=wood] svg{color:#d9a066}.c-set [data-r=iron] svg{color:#bfcbd8}.c-set [data-r=gold] svg{color:#f2c14e}
 .c-tag{position:absolute;left:0;top:0;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:rgba(16,13,11,.78);color:#cfe0ff;box-shadow:0 0 0 1.5px rgba(127,176,255,.75);will-change:transform}.c-tag svg{width:16px;height:16px}
 .c-tag.wood{color:#e2ad73}.c-tag.iron{color:#d2dce7}.c-tag.gold{color:#f6cb5e}.c-tag.on{background:#2f5ea8;box-shadow:0 0 0 2px #d6e6ff}
-.c-tag.at{width:20px;height:20px;border-radius:5px;box-shadow:0 0 0 1px currentColor;opacity:.85}.c-tag.at svg{width:14px;height:14px}.c-tag.pile{width:auto;height:auto;border-radius:6px;padding:3px 9px;font:700 14px/1.2 'Alegreya Sans','Segoe UI',sans-serif;color:var(--gold);box-shadow:inset 0 0 0 1px var(--line)}
+.c-tag.at{width:20px;height:20px;border-radius:5px;box-shadow:0 0 0 1px currentColor;opacity:.85}.c-tag.at svg{width:14px;height:14px}.c-tag.pile{width:auto;height:auto;border-radius:6px;padding:3px 9px;font:700 14px/1.2 Mando,'Alegreya Sans','Segoe UI',sans-serif;color:var(--gold);box-shadow:inset 0 0 0 1px var(--line)}
 .c-tip{position:absolute;left:0;top:0;background:var(--pane);border-radius:7px;padding:6px 11px;font-size:15px;color:var(--dim);white-space:nowrap;box-shadow:inset 0 0 0 1px var(--line)}.c-tip b{color:var(--ink)}
 .c-bar.off,.c-tag.off,.c-tip.off{display:none}
 /* what each thing in the purse grows by, and who is after it */

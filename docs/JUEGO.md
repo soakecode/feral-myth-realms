@@ -70,23 +70,23 @@ Por el camino hay siete **encargos** que piden los vecinos, y al terminar, la is
 
 La barra inferior tiene un botón para cada orden.
 
-**Mando** (distribución estándar):
+**Mando.** Sirven los de Xbox, PlayStation 4 y PlayStation 5, por cable o por Bluetooth, en Chrome o Edge. El juego lo reconoce al pulsar cualquier botón y rotula la pantalla con los suyos.
 
-| Botón | Acción |
-|---|---|
-| Palanca izquierda | Moverse; pulsada, correr |
-| Palanca derecha | Mirar; pulsada, agacharse o deslizarse |
-| `RT` / `LT` | Golpear o disparar / bloquear, apuntar o lanzar |
-| `A` / `B` | Saltar, trepar y planear / esquivar |
-| `X` | Usar, hablar, montar o recargar |
-| `Y` / `RB` | Acero o último foco / siguiente foco |
-| `LB` | Un toque lanza la Garra. Mantenido, con `A` `B` `X`, habilidades; con `Y`, Avatar |
-| Cruceta | Arriba, poción; abajo, caballo; izquierda, construir; derecha, vista de mando |
-| `LB` + cruceta | Arriba, cargar; abajo, conmigo; izquierda, recoger lo que se mira; derecha, gobernar |
-| `LB` + palanca derecha pulsada | Un toque, primera o tercera persona; mantenida, segunda persona |
-| Vista / Menú | Mapa (con `LB`, diario) / pausa (con `LB`, equipo y talentos) |
+| Xbox | PlayStation | Acción |
+|---|---|---|
+| Palanca izquierda | Palanca izquierda | Moverse; pulsada, correr |
+| Palanca derecha | Palanca derecha | Mirar; pulsada, agacharse o deslizarse |
+| `RT` / `LT` | `R2` / `L2` | Golpear o disparar / bloquear, apuntar o lanzar |
+| `A` / `B` | `✕` / `○` | Saltar, trepar y planear / esquivar |
+| `X` | `□` | Usar, hablar, montar o recargar |
+| `Y` / `RB` | `△` / `R1` | Acero o último foco / siguiente foco |
+| `LB` | `L1` | Un toque lanza la Garra. Mantenido, con `A` `B` `X` (`✕` `○` `□`), habilidades; con `Y` (`△`), Avatar |
+| Cruceta | Cruceta | Arriba, poción; abajo, caballo; izquierda, construir; derecha, vista de mando |
+| `LB` + cruceta | `L1` + cruceta | Arriba, cargar; abajo, conmigo; izquierda, recoger lo que se mira; derecha, gobernar |
+| `LB` + palanca derecha pulsada | `L1` + `R3` | Un toque, primera o tercera persona; mantenida, segunda persona |
+| Vista / Menú | Share / Options (Crear / Options en PlayStation 5) | Mapa (con `LB` o `L1`, diario) / pausa (con `LB` o `L1`, equipo y talentos) |
 
-En los menús, la cruceta o la palanca pasan de un botón a otro, `A` pulsa, `B` cierra y `LB` y `RB` cambian de panel. En la vista de mando, el puntero es el círculo del centro: `A` elige, y mantenido mientras se mueve la cámara elige a varios; `X` ordena. Los rótulos de la pantalla cambian según lo último que se haya usado. El navegador no deja sonar el juego hasta que se pulsa una tecla o se hace clic una vez.
+En los menús, la cruceta o la palanca pasan de un botón a otro, `A` (`✕`) pulsa, `B` (`○`) cierra y `LB` y `RB` (`L1` y `R1`) cambian de panel. En la vista de mando, el puntero es el círculo del centro: `A` elige, y mantenido mientras se mueve la cámara elige a varios; `X` ordena. Los rótulos de la pantalla cambian según lo último que se haya usado. El navegador no deja sonar el juego hasta que se pulsa una tecla o se hace clic una vez.
 
 **Pantalla táctil:** palanca a la izquierda (empujada al borde, corre) y mirar arrastrando a la derecha, también desde el botón de disparo. La mira se queda fija al tocarla. La Garra, la recarga, el caballo, las tropas y la construcción muestran su botón cuando se pueden usar. En construcción se tocan las piezas de la barra. En la vista de mando, un toque elige y el siguiente ordena. La pausa explica cada icono. Se juega en horizontal.
 

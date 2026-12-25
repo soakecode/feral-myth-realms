@@ -55,7 +55,7 @@ Los tiempos dependen mucho de la memoria libre y de lo que haya abierto: para sa
 
 **Ajustar el valor de un enemigo.** `NERVE`, en `game/tactics.ts`: 1 es un saqueador. `relief()` decide quién acude al cuerno.
 
-**Cambiar un botón del mando.** `PLAIN` y `WITH_LB`, en `game/pad.ts`: cada botón pulsa una tecla. El rótulo va en `PAD_KEYS`.
+**Cambiar un botón del mando.** `PLAIN` y `WITH_LB`, en `game/pad.ts`: cada botón pulsa una tecla. El rótulo va en `PAD_KEYS`, con los nombres de Xbox: `caps()` los cambia por los de PlayStation cuando el mando es de Sony. Los símbolos `✕ ○ □ △` son una fuente de 1 KB que dibuja `node tools/glyphs.mjs` en `ui/pad.css`.
 
 **Añadir un edificio, un talento o un poder.** `BUILD`, `PERKS` y `POWER`, en `game/defs.ts`. El efecto se aplica en `game/war.ts`, `game/hero.ts` o `game/game.ts`.
 

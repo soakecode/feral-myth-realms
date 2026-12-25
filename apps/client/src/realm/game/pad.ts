@@ -8,6 +8,11 @@ const PLAIN: Partial<Record<number, string>> = { [B.a]: 'Space', [B.b]: 'KeyQ', 
 const WITH_LB: Partial<Record<number, string>> = { [B.a]: 'Digit1', [B.b]: 'Digit2', [B.x]: 'Digit3', [B.y]: 'KeyX', [B.up]: 'KeyG', [B.down]: 'KeyT', [B.left]: 'KeyN', [B.right]: 'KeyB', [B.r3]: 'KeyV', [B.view]: 'KeyJ', [B.menu]: 'KeyI', [B.lt]: 'M2', [B.rt]: 'M0' };
 /** Shown instead of the keys while a pad is in use. */
 export const PAD_KEYS: Array<[string, string]> = [['Palanca izq.', 'Moverte; púlsala para correr'], ['Palanca der.', 'Mirar; púlsala para agacharte o deslizarte'], ['RT', 'Golpear o disparar'], ['LT', 'Bloquear, apuntar o lanzar'], ['A', 'Saltar, trepar y planear'], ['B', 'Esquivar; en el aire, impulso'], ['X', 'Usar, hablar, montar o recargar'], ['Y', 'Acero o último foco'], ['RB', 'Siguiente foco'], ['LB', 'Un toque: lanzar la Garra'], ['LB + A B X', 'Habilidades'], ['LB + Y', 'Avatar, con la furia llena'], ['Cruceta ↑', 'Beber poción'], ['Cruceta ↓', 'Llamar al caballo o desmontar'], ['Cruceta ←', 'Construir defensas'], ['Cruceta →', 'Vista de mando'], ['LB + ↑', 'Soldados: cargar donde miras'], ['LB + ↓', 'Todos: volver contigo'], ['LB + ←', 'Mandar a los tuyos a por el árbol o la roca que miras'], ['LB + →', 'Gobernar un lugar tuyo'], ['LB + palanca der.', 'Primera o tercera persona; mantén para verte desde fuera'], ['Vista', 'Mapa; con LB, diario'], ['Menú', 'Pausa; con LB, equipo y talentos']];
+/** The PlayStation a pad was made for, 0 for the rest: by the maker's number, since a plain «Wireless Controller» can be anybody's. */
+export const sony = (id: string) => (/dualsense|0ce6|0df2/i.test(id) ? 5 : /054c|dualshock|playstation/i.test(id) ? 4 : 0);
+const SONY: Record<string, string> = { A: '✕', B: '○', X: '□', Y: '△', LB: 'L1', RB: 'R1', LT: 'L2', RT: 'R2', Menú: 'Options' };
+/** Button names as they are printed on the pad in hand. */
+export const caps = (t: string, ps: number) => (ps ? t.replace(/(?<![\p{L}\d])(?:[LR][BT]|[ABXY]|Menú)(?![\p{L}\d])/gu, (m) => SONY[m]).replace(/^Vista$/, ps > 4 ? 'Crear' : 'Share') : t);
 /** Dead middle, then a gentle start and a quick end. */
 export function curve(x: number, y: number, dead = 0.14, power = 1.7): [number, number] { const l = Math.hypot(x, y); if (l < dead) return [0, 0]; const k = Math.pow(Math.min(1, (l - dead) / (0.97 - dead)), power) / l; return [x * k, y * k]; }
 type Where = 'menu' | 'panel' | 'talk' | 'gift' | 'command' | 'works' | 'play';
@@ -16,13 +21,13 @@ const LIST = ['pause', 'gear', 'arms', 'journal', 'map'] as const;
 /** A gamepad: plays by pressing the same keys a hand would, and walks the menus from button to button. */
 export class Pad {
   private readonly was = new Array<boolean>(17).fill(false); private readonly now = new Array<boolean>(17).fill(false); private readonly held = new Map<number, string>(); private readonly taps: string[] = [];
-  private where: Where = 'menu'; private run = false; private lb = 0; private lbUsed = false; private rep = 0; private repT = 0; private shake = 0; private fast = 0; private spot: DOMRect | null = null; private told = false; private aimed: Element | null = null;
+  private where: Where = 'menu'; private run = false; private lb = 0; private lbUsed = false; private rep = 0; private repT = 0; private shake = 0; private fast = 0; private spot: DOMRect | null = null; private told = false; private aimed: Element | null = null; private id = ''; private maker = 0;
   constructor(private readonly I: Input, private readonly g: Game, private readonly live: () => boolean) {
     const hand = () => this.leave(); addEventListener('keydown', hand); addEventListener('mousedown', hand); addEventListener('mousemove', (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 6) hand(); });
   }
   /** The button A would press, marked by hand: the page may not have the keyboard. */
   private aim(e: Element | null) { if (this.aimed === e) return; this.aimed?.classList.remove('aimed'); this.aimed = e; e?.classList.add('aimed'); }
-  private leave() { if (!this.I.pad) return; this.I.pad = false; this.aim(null); document.body.classList.remove('padded'); this.release(); }
+  private leave() { if (!this.I.pad) return; this.I.pad = false; this.I.ps = 0; this.aim(null); document.body.classList.remove('padded'); this.release(); }
   private release() { for (const c of this.held.values()) this.I.drop(c); this.held.clear(); if (this.run) { this.run = false; this.I.drop('ShiftLeft'); } this.lb = 0; if (this.I.pad || !this.I.touch) this.I.stick[0] = this.I.stick[1] = 0; }
   private hit(b: number) { return this.now[b] && !this.was[b]; }
   private tap(c: string) { this.I.press(c); this.taps.push(c); }
@@ -34,6 +39,7 @@ export class Pad {
     const I = this.I, p = this.pad(); for (const c of this.taps) I.drop(c); this.taps.length = 0; if (!p) { this.leave(); return; }
     for (let i = 0; i < 17; i++) { this.was[i] = this.now[i]; const b = p.buttons[i]; this.now[i] = !!b && (b.pressed || b.value > 0.4); } const [lx, ly] = curve(p.axes[0] ?? 0, p.axes[1] ?? 0, 0.16, 1.15), [rx, ry] = curve(p.axes[2] ?? 0, p.axes[3] ?? 0);
     if (!I.pad) { if (!this.now.some(Boolean) && !lx && !ly && !rx && !ry) return; I.pad = true; document.body.classList.add('padded'); if (this.live() && !this.told && this.g.audio.asleep) { this.told = true; this.g.hud.toast('Pulsa una tecla o haz clic una vez para que suene el juego'); } }
+    if (p.id !== this.id) { this.id = p.id; this.maker = sony(p.id); } I.ps = this.maker;
     const at = this.place(); if (at !== this.where) { this.release(); this.where = at; this.spot = null; this.rep = 0; this.aim(null); if (at !== 'panel' && at !== 'menu') (document.activeElement as HTMLElement | null)?.blur?.(); }
     for (const [b, c] of this.held) if (!this.now[b]) { this.held.delete(b); I.drop(c); }
     // one step per push of the stick or the cross, then a steady pace

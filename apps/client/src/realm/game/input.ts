@@ -4,7 +4,7 @@ export const COARSE = typeof matchMedia !== 'undefined' && matchMedia('(pointer:
 /** Keyboard, mouse and touch folded into one state read once per frame. */
 export class Input {
   private readonly keys = new Set<string>(); private readonly edge = new Set<string>(); private readonly lift = new Set<string>();
-  dx = 0; dy = 0; wheel = 0; mx = innerWidth / 2; my = innerHeight / 2; sens = 1; invert = false; enabled = false; touch = false; /** A gamepad is the last thing that was used. */ pad = false; stick: [number, number] = [0, 0];
+  dx = 0; dy = 0; wheel = 0; mx = innerWidth / 2; my = innerHeight / 2; sens = 1; invert = false; enabled = false; touch = false; /** A gamepad is the last thing that was used. */ pad = false; /** Which PlayStation it belongs to, 0 for any other maker. */ ps = 0; stick: [number, number] = [0, 0];
   /** The pointer is over the page. */ inside = true;
   onLockLost: () => void = () => undefined;
   private wantLock = false; private readonly off: Array<() => void> = [];
