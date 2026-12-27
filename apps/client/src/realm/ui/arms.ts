@@ -3,6 +3,7 @@ import type { Game } from '../game/game.js';
 import { GUN_IDS, GUNS, TEMPER, type GunId } from '../game/guns.js';
 import { COARSE } from '../game/input.js';
 import { caps } from '../game/pad.js';
+import { bare } from '../game/prose.js';
 import type { ArmsItem } from './panels.js';
 
 const el = (cls: string, html = '') => { const e = document.createElement('div'); e.className = cls; e.innerHTML = html; return e; }, svg = (d: string) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
@@ -15,7 +16,7 @@ export class ArmsHud {
   private sayT = 0; private readonly last: Record<string, string> = {}; private cells: HTMLElement[] = []; private card: HTMLElement | null = null; private readonly news: Array<GunId | 'garra'> = []; private newT = 0; private shown = 0;
   constructor(private readonly root: HTMLElement, private readonly g: Game) { this.words.setAttribute('aria-live', 'polite'); root.append(this.scope, this.ret, this.load, this.pips, this.gun, this.words, this.wave); }
   private put(k: string, v: string, f: () => void) { if (this.last[k] !== v) { this.last[k] = v; f(); } }
-  whisper(name: string, text: string, tone: string, secs = 0) { this.words.style.setProperty('--tone', tone); this.words.children[0].textContent = name; this.words.children[1].textContent = text; this.words.classList.add('on'); this.sayT = secs || Math.max(3.6, 1.8 + text.length * 0.055); }
+  whisper(name: string, text: string, tone: string, secs = 0) { this.words.style.setProperty('--tone', tone); this.words.children[0].textContent = name; this.words.children[1].textContent = bare(text); this.words.classList.add('on'); this.sayT = secs || Math.max(3.6, 1.8 + text.length * 0.055); }
   /** Shows off a new piece. */
   fresh(id: GunId | 'garra') { this.news.push(id); }
 

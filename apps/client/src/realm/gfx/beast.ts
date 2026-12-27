@@ -1,4 +1,4 @@
-import type { CastRenderer, Level, Tint } from './cast.js';
+import { level, type CastRenderer, type Tint } from './cast.js';
 
 type V = [number, number, number];
 export type Kind = 'horse' | 'wolf' | 'deer';
@@ -26,9 +26,11 @@ export class Beast {
   readonly row: number;
   x = 0; y = 0; z = 0; yaw = 0; slope = 0; bank = 0; scale = 1; speed = 0;
   tint: Tint = [1, 1, 1]; flash = 0; blood = 0; glow = 0; frost = 0;
-  /** Seconds left of a bite or a kick. */ lunge = 0; dead = 0; rear = 0; turn = 0; /** Head down to the grass. */ graze = 0; /** Off the ground, legs gathered. */ air = 0;
+  /** The pose is that of this frame. */ fresh = false; /** How far down its bite goes, in radians. */ low = 0; /** Seconds left of a bite or a kick. */ lunge = 0; dead = 0; rear = 0; turn = 0; /** Head down to the grass. */ graze = 0; /** Off the ground, legs gathered. */ air = 0;
   /** Where it looks, against where it faces. */ gaze = 0; /** Feet that have landed so far. */ steps = 0; /** Meshes to draw; the animal alone by default. */ parts: string[];
   readonly rig: Rig & Way;
+  /** Trunk knocked forward, round and sideways, and how fast. */ private readonly give = new Float32Array(6);
+  jar(fore: number, round: number, side: number) { const g = this.give; g[3] += fore; g[4] += round; g[5] += side; }
   private ph = Math.random(); private gait = 0; private go = 0; private look = 0; private wag = 0; private t = Math.random() * 90;
   private readonly q = new Float32Array(N * 4); private readonly p = new Float32Array(N * 3); private readonly rp: Float32Array;
   constructor(private readonly r: Pick<CastRenderer, 'alloc' | 'release' | 'skin' | 'set' | 'push'> & { data: { rigs: Record<Kind, Rig> } }, readonly kind: Kind, tint?: Tint) { this.parts = kind === 'horse' ? ['horse', '+crin'] : kind === 'wolf' ? ['wolf', '+lobo'] : [kind]; this.row = r.alloc(); this.rig = { ...r.data.rigs[kind], ...WAYS[kind] }; this.rp = new Float32Array(this.rig.j.flat()); if (tint) this.tint = tint; }
@@ -44,17 +46,20 @@ export class Beast {
     // length of a stride, and the share of it that a foot spends on the ground
     const go = this.go, L = h * (u < 0.46 ? 0.5 + 2.1 * u : 1 + 1.02 * u), duty = Math.min(0.64, 0.82 / (1 + 1.02 * u)), was = this.ph, rate = v / L > 0.05 ? v / L : spin * 0.85 || (go > 0.02 ? 0.8 : 0); this.ph += dt * rate * (this.speed < 0 ? -1 : 1);
     if (go > 0.3 && D < 0.1 && this.air < 0.5) for (let i = 0; i < 4; i++) { const o = this.land(i); if (Math.floor(this.ph - o) !== Math.floor(was - o)) this.steps++; } this.ph -= Math.floor(this.ph) * (this.ph > 64 || this.ph < -64 ? 1 : 0);
-    if (!visible) return;
+    const G = this.give; if (G[3] || G[4] || G[5] || G[0] || G[1] || G[2]) { let on = false; for (let left = Math.min(dt, 0.1); left > 1e-5; left -= 0.012) { const s = Math.min(0.012, left); for (let i = 0; i < 3; i++) { G[i + 3] += (-190 * G[i] - 17 * G[i + 3]) * s; G[i] = Math.max(-0.6, Math.min(0.6, G[i] + G[i + 3] * s)); } } for (let i = 0; i < 6; i++) if (Math.abs(G[i]) > (i < 3 ? 4e-4 : 4e-3)) on = true; if (!on) G.fill(0); }
+    this.fresh = visible; if (!visible) return;
     const k = this.gait, run = Math.max(0, k - 1), trot = k < 1 ? k : 2 - k, step = 1 - Math.min(1, k), horse = this.kind === 'horse', deer = this.kind === 'deer', wolf = this.kind === 'wolf', a = this.ph * TAU, rx = RX.fill(0), ry = RY.fill(0), rz = RZ.fill(0), J = g.j, idle = 1 - go;
     const bite = this.lunge > 0 ? Math.sin(Math.min(1, this.lunge / 0.45) * Math.PI) : 0, up = this.rear, eat = this.graze, br = Math.sin(this.t * (1.5 + go)), beat = Math.cos(a * 2 - duty * TAU), leap = Math.cos(a - 1.9);
     // the trunk: two beats to a trot, one flight to a gallop, a back that arches and stretches with it
     const bob = go * h * (-0.018 * beat * (0.5 * step + trot) - g.fly * leap * run - 0.012 * trot - 0.035 * run) + br * 0.0022 * h - eat * (horse ? 0.06 : 0.085) * h, arch = go * run * g.arch;
     rx[0] = go * run * (deer ? 0.13 : 0.085) * Math.sin(a - 1.65) - up * 0.85 - bite * 0.3 + eat * (horse ? 0.19 : 0.26); rx[1] = -arch * Math.cos(a + 0.2) * 1.2 - rx[0] * 0.35 * (1 - up) + bite * 0.2;
     rz[0] = go * step * 0.028 * Math.sin(a + 0.4); rz[1] = go * (step * 0.05 + trot * 0.03) * Math.sin(a - 0.5); ry[1] = -this.wag * 0.16 + go * step * 0.05 * Math.cos(a); ry[0] = go * run * 0.02 * Math.sin(a);
+    rx[0] -= G[0] * 0.5; ry[0] += G[1] * 0.45; rz[0] -= G[2] * 0.7; ry[2] -= G[1] * 0.6; ry[3] -= G[1] * 0.4;
     // the neck pays for what the trunk does, nods at a walk and stretches at a gallop
     rx[2] = 0.06 * go + g.neck * run * go + (wolf ? 0.16 * go * (1 - run) : 0) - rx[0] * 0.75 + go * step * 0.045 * Math.sin(a * 2 + 0.8) + br * 0.012; rx[3] = go * step * 0.03 * Math.sin(a * 2 + 0.3) - rx[0] * 0.2 + run * go * 0.05;
     rx[4] = -(rx[2] + rx[3] + rx[0]) * 0.55 + Math.sin(this.t * 0.7) * 0.025 * idle + (horse ? -0.06 * run : 0); const lk = Math.max(-1.5, Math.min(1.5, this.look)); ry[2] = this.wag * 0.3 + lk * 0.3; ry[3] = this.wag * 0.24 + lk * 0.34; ry[4] = this.wag * 0.12 + lk * 0.32;
     if (eat > 0.01) { const nib = Math.sin(this.t * 5.3) * 0.035 * Math.max(0, Math.sin(this.t * 0.8) + 0.5); rx[2] = rx[2] * (1 - eat) + eat * (horse ? 1.35 : 1.57); rx[3] = rx[3] * (1 - eat) + eat * (0.22 + nib); rx[4] = rx[4] * (1 - eat) + eat * (-1 - nib); ry[2] += eat * 0.16 * Math.sin(this.t * 0.31); }
+    if (bite) { rx[2] += this.low * bite * 0.62; rx[3] += this.low * bite * 0.5; rx[4] -= this.low * bite * 0.25; }
     // ears that turn to what they hear, or a jaw
     if (wolf) rx[23] = -0.02 + 0.15 * go * run * (1 + 0.5 * Math.sin(this.t * 17)) + 0.75 * Math.sin(Math.min(1, bite * 1.2) * Math.PI * 0.9); else { const n = Math.sin(this.t * 0.9) * Math.sin(this.t * 0.37 + 2), flick = Math.max(0, Math.sin(this.t * 0.53 + this.row) - 0.93) * 9 * Math.sin(this.t * 31); rx[23] = -0.42 * run * go - up * 0.4 + 0.1 * n * idle + flick * 0.18; ry[23] = (0.3 * n * idle + flick * 0.12) * (1 - run); }
     const sway = Math.sin(this.t * 1.9), sw = Math.max(0, Math.sin(this.t * 0.47 + this.row)); rx[5] = (horse ? 0.16 * go + 0.5 * run : wolf ? 0.22 * go + 0.75 * run : -0.5 * go * run) * 1 + bite * 0.4 + go * run * 0.12 * Math.sin(a + 1); rx[6] = (horse ? 0.1 * go + 0.25 * run : wolf ? 0.2 * run : -0.4 * run) + go * run * 0.16 * Math.sin(a); rz[5] = sway * (0.05 + 0.13 * sw * idle) + go * step * 0.08 * Math.sin(a) - this.wag * 0.1; rz[6] = Math.sin(this.t * 1.9 - 0.8) * (0.08 + 0.24 * sw * idle) + go * step * 0.1 * Math.sin(a - 0.7) - this.wag * 0.16;
@@ -107,5 +112,6 @@ export class Beast {
   private readonly sway: [number, number] = [0, 0];
   /** Where the rider sits, in world space. */
   seat(out: { x: number; y: number; z: number }) { const s = this.rig.seat; return this.point(0, s[0], s[1], s[2], out); }
-  submit(level: Level) { for (const p of this.parts) if (level < 2 || p !== '+lobo') this.r.push(p, this.row, level); }
+  /** `l`: how many lines of the picture a metre of it takes up. */
+  submit(l: number) { const at = level(l); for (const p of this.parts) if (at < 3 || p !== '+lobo') this.r.push(p, this.row, at); }
 }

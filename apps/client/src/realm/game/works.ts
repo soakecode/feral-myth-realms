@@ -141,10 +141,15 @@ export class Works {
   private gx = 0; private gy = 0; private gz = 0; private gyaw = 0; private snapped = false;
   private readonly ghosts = new Map<PieceId, T.Mesh>();
   private readonly tint = { value: new T.Vector4(0.6, 0.85, 1.4, 0.4) };
-  private ghostMat: T.ShaderMaterial | null = null;
+  /** What a piece looks like while its place is being chosen. */
+  private readonly ghostMat = material({ late: true,
+    vert: 'in vec4 aNor;out vec3 vN;void main(){vN=mat3(modelMatrix)*aNor.xyz;gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.);}',
+    frag: 'in vec3 vN;uniform vec4 uTint;void main(){vec3 n=normalize(vN);float k=.65+.35*abs(n.y)+.15*n.x;outColor=vec4(uTint.rgb*k,uTint.a);}',
+    uniforms: { uTint: this.tint }, transparent: true, depthWrite: false,
+  });
   private readonly ring: Ring = { x: 0, z: 0, y: 0, r: 1, k: 0, fill: 0, c: [0.6, 0.85, 1.3], a: 0.8 };
 
-  constructor(private readonly g: Game) {}
+  constructor(private readonly g: Game) { const m = new T.Mesh(new T.BufferGeometry(), this.ghostMat); m.visible = false; g.engine.view.scene.add(m); /* so that its shader is ready before the first piece is chosen */ }
 
   // ---- save ----------------------------------------------------------------------------------
   /** Rebuild from a save, silently. */
@@ -259,11 +264,6 @@ export class Works {
     const view = this.g.engine.view; m = b.mesh(view, { value: new T.Vector3(1, 1, 1) });
     // borrow the geometry only: no shadows, and a material that follows the mesh transform
     view.uncast(m); (m.material as T.Material).dispose(); (m.userData.depth as T.Material).dispose(); m.layers.disable(1);
-    this.ghostMat ??= material({ late: true,
-      vert: 'in vec4 aNor;out vec3 vN;void main(){vN=mat3(modelMatrix)*aNor.xyz;gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.);}',
-      frag: 'in vec3 vN;uniform vec4 uTint;void main(){vec3 n=normalize(vN);float k=.65+.35*abs(n.y)+.15*n.x;outColor=vec4(uTint.rgb*k,uTint.a);}',
-      uniforms: { uTint: this.tint }, transparent: true, depthWrite: false,
-    });
     m.material = this.ghostMat; m.renderOrder = 60; m.visible = false; this.ghosts.set(id, m); return m;
   }
 
@@ -273,14 +273,14 @@ export class Works {
     let zone = g.war.zones[0], best = Infinity; for (const q of g.war.zones) { const k = len(q.p.x - x, q.p.z - z) - q.p.r; if (k < best) { best = k; zone = q; } }
     const grow = { value: new T.Vector2(y - 0.6, done ? 90 : 0) };
     const b = new Builder(g.solids, x, y, z, yaw, group, group); MODEL[id](b);
-    const meshes = [b.mesh(view, zone.col, { uGrow: grow })];
+    const uniq = done ? undefined : { uGrow: grow }, meshes = [b.mesh(view, zone.col, uniq)];
     let head: Head | null = null;
     if (id === 'gate') {
-      for (const open of [false, true]) { const leaf = new Builder(null, x, y, z, yaw, 0, group); gateDoor(leaf, open); const m = leaf.mesh(view, zone.col, { uGrow: grow }); m.visible = !open; meshes.push(m); }
+      for (const open of [false, true]) { const leaf = new Builder(null, x, y, z, yaw, 0, group); gateDoor(leaf, open); const m = leaf.mesh(view, zone.col, uniq); m.visible = !open; meshes.push(m); }
       this.bar(x, y, z, yaw, group + 1);
     }
     if (id === 'ballista') {
-      const hb = new Builder(null, x, y, z, 0, 0, group); ballistaHead(hb); const m = hb.mesh(view, zone.col, { uGrow: grow }); meshes.push(m);
+      const hb = new Builder(null, x, y, z, 0, 0, group); ballistaHead(hb); const m = hb.mesh(view, zone.col, uniq); meshes.push(m);
       const geo = m.geometry; geo.boundingSphere!.center.set(x, y + 1.35, z); geo.boundingSphere!.radius = 1.4;
       head = { yaw, drawn: 0, pos: (geo.getAttribute('position').array as Float32Array).slice(), nor: (geo.getAttribute('aNor').array as Int8Array).slice() };
     }
@@ -355,7 +355,7 @@ export class Works {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const p = this.list[i]; if (!p) continue;
       p.hurtT += dt;
-      if (p.t < 1) { p.t = Math.min(1, p.t + dt / RISE); p.grow.value.y = p.t >= 1 ? 90 : p.t * (PIECES[p.id].size[1] + 1.2); if (p.t >= 1) g.war.fires.push(...p.fires); }
+      if (p.t < 1) { p.t = Math.min(1, p.t + dt / RISE); p.grow.value.y = p.t >= 1 ? 90 : p.t * (PIECES[p.id].size[1] + 1.2); if (p.t >= 1) { g.war.fires.push(...p.fires); for (const m of p.meshes) Builder.done(m, p.zone.col); } }
       if (p.hp < p.max) {
         if (calm && p.hurtT > 5) p.hp = Math.min(p.max, p.hp + p.max * 0.02 * dt);
         if (p.hurtT < 5 || p === look) { p.bar.v = p.hp / p.max; g.fx.bars.push(p.bar); }

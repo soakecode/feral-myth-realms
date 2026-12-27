@@ -47,15 +47,21 @@ Por el camino hay siete **encargos** que piden los vecinos, y al terminar, la is
 | `F3` | Imágenes por segundo |
 | `Esc` o `P` | Pausa y ajustes |
 
+**Cuerpo a cuerpo.** El arma hiere a quien toca y donde lo toca: un tajo alto da en la cabeza, uno bajo en las piernas, y dos enemigos juntos reciben el mismo golpe. El héroe entra con el paso si el rival está cerca, así que cuentan la dirección y el momento.
+
+- Un golpe cargado, un mazazo o una embestida tiran al suelo. Quien sale despedido contra un muro se hace daño también con él.
+- Un filo contra la pared rebota. Contra una guardia levantada, el brazo vuelve atrás y deja un instante al descubierto.
+- Un destello recorre el arma del enemigo antes de un golpe que rompe la guardia: ese se esquiva.
+
 **Vistas:** en tercera persona la cámara va sobre el hombro y se acerca sola en los sitios estrechos; en primera, en los ojos del héroe, con sus brazos y lo que lleve en las manos; en segunda, el héroe se ve desde quien tiene delante, sea un rival o un aliado. Al apuntar con un foco de mira, la vista pasa a primera persona y vuelve al soltar.
 
-**Ajustes de sonido:** volumen general, de efectos, de música y de voces. Las voces pueden ser *Naturales*, las que trae el dispositivo en español, o *Sintéticas*, las de la isla; también se puede jugar solo con texto.
+**Ajustes de sonido:** volumen general, de efectos, de música y de voces. Las voces pueden ser *Habladas*, con cada personaje en la suya, o *Las de tu dispositivo*, las que este traiga en español; con *Solo texto*, los diálogos se leen.
 
-**Ajustes de imagen:** calidad Automática, Ligera, Media, Alta o Cinemática, sacudida de cámara, desenfoque de lente, cámara de cine en los momentos clave y destellos de los rayos, que se pueden atenuar. Cualquier acción interrumpe una escena.
+**Ajustes de imagen:** calidad Automática, que busca la mejor que tu equipo mueve con fluidez, Ligera, Media, Alta o Cinemática, sacudida de cámara, desenfoque de lente, cámara de cine en los momentos clave, destellos de los rayos, que se pueden atenuar, y vibración del mando o del teléfono.
 
 **Al construir:** `1` a `8` elige la pieza, la rueda la gira, el clic izquierdo la coloca y el derecho la desmonta.
 
-**En las conversaciones:** `Espacio` avanza y `1`–`3` elige una respuesta.
+**En las conversaciones:** los personajes hablan mientras andan, se sientan o señalan algo, y cada frase da paso a la siguiente. `Espacio`, `E` o un clic adelantan la frase; mantenidos un segundo, se salta la escena. `1`–`3` o las flechas eligen una respuesta. Con *Pasar los diálogos a mano*, en los ajustes, cada frase espera a que la leas.
 
 **Vista de mando** (`Tab`):
 
@@ -85,6 +91,10 @@ La barra inferior tiene un botón para cada orden.
 | `LB` + cruceta | `L1` + cruceta | Arriba, cargar; abajo, conmigo; izquierda, recoger lo que se mira; derecha, gobernar |
 | `LB` + palanca derecha pulsada | `L1` + `R3` | Un toque, primera o tercera persona; mantenida, segunda persona |
 | Vista / Menú | Share / Options (Crear / Options en PlayStation 5) | Mapa (con `LB` o `L1`, diario) / pausa (con `LB` o `L1`, equipo y talentos) |
+
+En las conversaciones, `A` (`✕`) adelanta la frase, y mantenido salta la escena; la cruceta o la palanca eligen la respuesta.
+
+El mando vibra con cada golpe: más el que se recibe que el que se da, y distinto si para el escudo, si es un desvío o si el filo da en la pared.
 
 En los menús, la cruceta o la palanca pasan de un botón a otro, `A` (`✕`) pulsa, `B` (`○`) cierra y `LB` y `RB` (`L1` y `R1`) cambian de panel. En la vista de mando, el puntero es el círculo del centro: `A` elige, y mantenido mientras se mueve la cámara elige a varios; `X` ordena. Los rótulos de la pantalla cambian según lo último que se haya usado. El navegador no deja sonar el juego hasta que se pulsa una tecla o se hace clic una vez.
 

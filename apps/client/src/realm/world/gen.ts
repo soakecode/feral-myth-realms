@@ -203,6 +203,8 @@ export function generate(progress: (p: number) => void = () => undefined): World
       yard[k] = Math.max(yard[k], smooth(p.r * 0.92, p.r * 0.5, d + 14 * noise(wx / 15 + 4, wz / 15)) * (p.kind === 'shrine' || p.kind === 'circle' ? 0.45 : 0.9));
     });
   }
+  // the old gallery runs level into its hill
+  for (const p of PLACES) if (p.kind === 'mine') stamp(p.x, p.z, 58, (_, k, wx, wz) => { const [x, z] = back(p, wx, wz), t = smooth(4.5, 0, Math.max(Math.abs(x) - 7, Math.abs(z + 33.5) - 13)); H[k] = lerp(H[k], levels[p.id] - 0.14, t); yard[k] = Math.max(yard[k], t); });
   // abutments for the bridge
   for (const s of [-1, 1]) stamp(BRIDGE.x + s * (BRIDGE.half + 9), BRIDGE.z, 34, (d, k) => { H[k] = lerp(H[k], BRIDGE.deck - 0.35, smooth(34, 11, d)); });
 
@@ -261,6 +263,7 @@ export function generate(progress: (p: number) => void = () => undefined): World
       for (const [a, b, r] of by) { const dx = x - a, dz = z - b; if (dx * dx + dz * dz < r * r) { const d = Math.hypot(dx, dz) || 1; hit = true; x = a + (dx / d) * r; z = b + (dz / d) * r; } }
       if (hit) { line[i] = x; line[i + 1] = z; } else if (k % 4 === 3 && by.some(([a, b, r]) => (x - a) * (x - a) + (z - b) * (z - b) < (r + 26) * (r + 26))) { line[i] = x; line[i + 1] = z; }
     }
+    for (const id of [from, to]) if (id.startsWith('bridge')) { const s = id === 'bridgeE' ? 1 : -1, x = (d: number) => BRIDGE.x + s * (BRIDGE.half + d); if (id === to) line.push(x(6), BRIDGE.z, x(2.2), BRIDGE.z); else line.unshift(x(2.2), BRIDGE.z, x(6), BRIDGE.z); }
     roads.push({ from, to, pts: line });
   }
   const road = new Float32Array(N * N), side = new Float32Array(N * N), reach = new Float32Array(N * N).fill(1e9), w = new Float32Array(N * N), to = new Float32Array(N * N), hits: number[] = [];
@@ -300,6 +303,8 @@ export function generate(progress: (p: number) => void = () => undefined): World
       height[j * RES + i] = h;
     }
   }
+  // the road climbs on to the bridge without a step
+  for (let j = Math.floor((BRIDGE.z - 10 + HALF) / 1.5); j * 1.5 - HALF < BRIDGE.z + 10; j++) for (const s of [-1, 1]) for (let q = 0; q < 15; q++) { const i = Math.round((BRIDGE.x + s * (BRIDGE.half + 1 + q * 1.5) + HALF) / 1.5), X = Math.abs(i * 1.5 - HALF - BRIDGE.x) - BRIDGE.half - 3, k = j * RES + i; if (X > -2.3) height[k] = lerp(height[k], BRIDGE.deck - 0.06, smooth(18, 6, X) * smooth(9, 5, Math.abs(j * 1.5 - HALF - BRIDGE.z))); }
   progress(0.85);
 
   // ---- normals and curvature ------------------------------------------------------------
@@ -347,12 +352,21 @@ export function generate(progress: (p: number) => void = () => undefined): World
     if (pick < f * 0.86 || (open && pick > 0.988)) {
       const lone = pick > 0.988, high = smooth(45, 120, h + 30 * noise(x / 90, z / 90)), kind = rand() < 0.12 + 0.86 * high ? 1 : noise(x / 75 + 3, z / 75) > 0.12 ? 2 : 0;
       const tall = kind === 1 ? 13 + size * 13 : kind === 2 ? 11 + size * 9 : 10 + size * 8;
-      trees.push(x, z, lone ? tall * 1.12 : tall * (0.72 + 0.28 * f), kind + rot * 0.999);
+      if (Math.abs(x - BRIDGE.x) > BRIDGE.half + 5 || Math.abs(z - BRIDGE.z) > BRIDGE.width / 2 + 3.4) trees.push(x, z, lone ? tall * 1.12 : tall * (0.72 + 0.28 * f), kind + rot * 0.999);
     }
     const steep = 1 - upAt(x, z), shore = h < 3.4 ? 0.02 : 0, rk = rand();
     if (rk < 0.006 + steep * 0.13 + shore && road[k] < 0.05 && yard[k] < 0.2) rocks.push(x, z, 0.35 + Math.pow(rand(), 3.2) * (steep > 0.2 ? 4.2 : 2.4), rand() * 6.283);
   }
+  // no boulder hangs from a cliff: each rolls down to where the ground holds it; what ends on another, in a road, in a yard or in the sea is left out
+  const lie: number[] = [], cell = new Map<number, number[]>(), hi = (x: number, z: number) => height[clamp(Math.round((z + HALF) / I), 0, RES - 1) * RES + clamp(Math.round((x + HALF) / I), 0, RES - 1)];
+  for (let i = 0; i < rocks.length; i += 4) {
+    let x = rocks[i], z = rocks[i + 1], held = false; const r = rocks[i + 2], s = Math.max(1.5, r);
+    for (let n = 0; n < 130 && !held; n++) { const a = (hi(x - s, z) - hi(x + s, z)) / (2 * s), b = (hi(x, z - s) - hi(x, z + s)) / (2 * s), g = Math.hypot(a, b); if (g < 0.62) held = true; else { x += (a / g) * 1.7; z += (b / g) * 1.7; } }
+    const k = clamp(Math.round((z + HALF) / C), 0, N - 1) * N + clamp(Math.round((x + HALF) / C), 0, N - 1); if (!held || hi(x, z) < 2 || road[k] > 0.05 || yard[k] > 0.2) continue;
+    const cx = Math.floor(x / 10), cz = Math.floor(z / 10); let free = true; for (let q = 0; q < 9 && free; q++) for (const j of cell.get((cx + (q % 3) - 1) * 4096 + cz + Math.floor(q / 3) - 1) ?? []) if (Math.hypot(lie[j] - x, lie[j + 1] - z) < (lie[j + 2] + r) * 0.8) { free = false; break; }
+    if (!free) continue; const key = cx * 4096 + cz, c = cell.get(key); if (c) c.push(lie.length); else cell.set(key, [lie.length]); lie.push(x, z, r, rocks[i + 3]);
+  }
   for (const p of PLACES) for (const [x, z, h, kind] of WORN[p.kind]?.trees ?? []) trees.push(...out(p, x, z), h, kind + (((x * 7.3 + z * 3.1) % 1) + 1) % 1 * 0.999);
   progress(1);
-  return { height, normal, splat, trees: new Float32Array(trees), rocks: new Float32Array(rocks), roads, levels };
+  return { height, normal, splat, trees: new Float32Array(trees), rocks: new Float32Array(lie), roads, levels };
 }

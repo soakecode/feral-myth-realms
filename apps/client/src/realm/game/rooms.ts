@@ -1,11 +1,12 @@
 import * as T from 'three';
-import { Builder, LEAVES, type Fire } from '../gfx/build.js';
+import { Builder, HINGES, LEAVES, type Fire } from '../gfx/build.js';
 import { HEARTH, P as FX, WICK } from '../gfx/fx.js';
 import { ROOMS, U } from '../gfx/glsl.js';
-import { retouch } from '../gfx/terrain.js';
+import { reshape, retouch } from '../gfx/terrain.js';
 import { Indoor, type Step } from '../world/indoor.js';
 import { len, len3 } from '../world/metric.js';
-import { hurry, type Perch, type Plan, type Thing, type Way } from '../world/rooms.js';
+import { hurry, type Leaf, type Perch, type Plan, type Thing, type Way } from '../world/rooms.js';
+import { LEAF } from '../world/solids.js';
 import { makeItem } from './defs.js';
 import type { Game } from './game.js';
 import { ease } from './motion.js';
@@ -35,18 +36,21 @@ export class Rooms {
   // ---- what there is --------------------------------------------------------------------------------------
   /** Takes in the buildings of a place. While `ready` is false they are still going up and nobody can enter. */
   add(list: readonly Plan[], yard: readonly Perch[], zone: string, col: { value: T.Vector3 }, ready = true) {
-    this.yard.push(...yard); for (const p of list) { p.zone = zone; p.ready = ready; this.g.ground.tread(p.x, p.z, Math.hypot(p.hw, p.hd), (x, z) => p.depth(x, z)); retouch(this.g.engine.view.gl, p.x, p.z, Math.hypot(p.hw, p.hd) + 4); if (ready) this.dig(p); this.cols.set(p, col); this.plans.push(p); this.ways.add(p); } if (list.length && U.uSplat.value) U.uSplat.value.needsUpdate = true; if (ready) this.hang(list, col); this.scan = 0;
+    this.yard.push(...yard); for (const p of list) { p.zone = zone; p.ready = ready; this.g.ground.tread(p.x, p.z, Math.hypot(p.hw, p.hd), (x, z) => p.depth(x, z)); retouch(this.g.engine.view.gl, p.x, p.z, Math.hypot(p.hw, p.hd) + 4); if (ready) this.dig(p); this.cols.set(p, col); this.plans.push(p); this.ways.add(p); } if (ready) this.hang(list, col); this.scan = 0;
   }
-  private dig(p: Plan) { const f = p.storeys[0]; if (p.open || p.kind === 'mine' || !f || f.y - this.g.ground.y(p.x, p.z) > 0.7) return; this.g.ground.sink(p.x, p.z, Math.hypot(p.hw, p.hd), (x, z) => p.depth(x, z), f.y - 0.22); if (U.uHeight.value) U.uHeight.value.needsUpdate = true; }
+  private dig(p: Plan) { const f = p.storeys[0]; if (p.kind === 'mine' || !f || f.y - this.g.ground.y(p.x, p.z) > 0.7) return; this.g.ground.sink(p.x, p.z, Math.hypot(p.hw, p.hd), (x, z) => p.depth(x, z) - (p.open ? 0.3 : 0), f.y - (p.open ? 0.05 : 0.22)); if (p.open) /* the slope outside does not spill over the groundsheet either */ this.g.ground.sink(p.x, p.z, Math.hypot(p.hw, p.hd) + 1.5, (x, z) => p.depth(x, z) + 1.4, f.y - 0.005); reshape(this.g.engine.view.gl, p.x, p.z, Math.hypot(p.hw, p.hd) + 4); }
   /** The roof is on: doors are hung and people may come in. */
   finish(list: readonly Plan[]) { if (!list.length) return; for (const p of list) { p.ready = true; this.dig(p); } this.hang(list, this.cols.get(list[0])!); this.scan = 0; for (const p of list) this.ways.settle(p); }
+  /** Leaves on their hinges so far, in the whole island. */ private hung = 0;
   private hang(list: readonly Plan[], col: { value: T.Vector3 }) {
     const L = list.flatMap((p) => p.ways.flatMap((w) => w.leaves)); for (let i = 0; i < L.length; i += LEAVES) {
-      const part = L.slice(i, i + LEAVES), turns = Array.from({ length: LEAVES }, (_, k) => (part[k] ? new T.Vector4(part[k].x, part[k].z, 0, 1) : new T.Vector4(0, 0, 0, 1))), b = new Builder(null, 0, 0, 0, 0, 0, 5 + i);
-      part.forEach((l, k) => { b.leaf = k; b.in(l.x, l.y, l.z, l.yaw, () => l.draw(b)); l.turn = turns[k]; const c = Math.cos(l.yaw), s = Math.sin(l.yaw); l.solid = { x: l.x + ((l.dir * l.w) / 2) * c, z: l.z - ((l.dir * l.w) / 2) * s, hw: l.w / 2, hd: 0.07, c, s, y0: l.y, y1: l.y + l.h, round: false, group: 902, thin: false }; this.g.solids.add(l.solid); });
-      b.mesh(this.g.engine.view, col, { uHinge: { value: turns } });
+      const part = L.slice(i, i + LEAVES), first = this.hung, A = HINGES.image.data as Float32Array, b = new Builder(null, 0, 0, 0, 0, 0, 5 + i);
+      part.forEach((l, k) => { b.leaf = k; b.in(l.x, l.y, l.z, l.yaw, () => l.draw(b)); l.turn = (first + k) * 4; A[l.turn] = l.x; A[l.turn + 1] = l.z; l.solid = this.g.solids.swing({ x: l.x, z: l.z, hw: l.w / 2, hd: 0.06, c: 1, s: 0, y0: l.y, y1: l.y + l.h, round: false, group: LEAF, thin: true }, l.x, l.z, l.w); this.turn(l, 0); });
+      b.mesh(this.g.engine.view, col, undefined, false, first); this.hung += part.length; for (let a = first; a < this.hung;) { const z = Math.min(this.hung, (Math.floor(a / LEAVES) + 1) * LEAVES); HINGES.addUpdateRange(a * 4, (z - a) * 4); a = z; } HINGES.needsUpdate = true;
     }
   }
+  /** Turns a leaf, and what it stops with it. */
+  private turn(l: Leaf, a: number) { const c = Math.cos(l.yaw + a), s = Math.sin(l.yaw + a), p = l.solid!, h = (l.dir * l.w) / 2, A = HINGES.image.data as Float32Array; A[l.turn + 2] = Math.sin(a); A[l.turn + 3] = Math.cos(a); p.c = c; p.s = s; p.x = l.x + h * c; p.z = l.z - h * s; }
   /** The building someone stands in. */
   where(x: number, y: number, z: number): Plan | null { for (const p of this.near) if (p.ready && p.has(x, y + 0.1, z, 0.12)) return p; return null; }
   private through(w: Way, from: Plan): Plan | null { let p = this.to.get(w); if (p === undefined) { p = null; const x = w.x + w.nx * w.far, z = w.z + w.nz * w.far; for (const q of this.plans) if (q !== from && q.has(x, w.y + 0.3, z, 0)) { p = q; break; } this.to.set(w, p); } return p; }
@@ -55,7 +59,7 @@ export class Rooms {
   private *fit(p: Plan): Generator<void> {
     const again = p.things.length + p.perches.length + p.panes.length > 0 && this.known.has(p), n = new Builder(again ? null : this.g.solids, p.x, p.y, p.z, p.yaw, p.group, p.seed), had = [p.things.length, p.perches.length, p.panes.length], fires = p.fires, hearth = p.hearth; n.inner = true; n.plan = p; p.cuts.length = 0; const it = p.furnish(n, p); if (it) yield* it;
     if (again) { p.things.length = had[0]; p.perches.length = had[1]; p.panes.length = had[2]; p.hearth = hearth; } p.mean = yield* n.bake(p.panes, p.sky * 0.5); yield; p.mesh = n.mesh(this.g.engine.view, this.cols.get(p)!, undefined, !p.open); p.mesh.visible = false; if (again) { p.fires = fires; p.made = true; return; } p.fires = n.fires; this.known.add(p); yield;
-    const S = this.g.solids; for (let i = p.perches.length - 1; i >= 0; i--) { const q = p.perches[i]; if ((q.k === 'stand' || q.k === 'work' || q.k === 'pray') && S.blocked(q.x, q.z, 0.24, q.y, 1.7)) p.perches.splice(i, 1); }
+    const S = this.g.solids; S.skip = LEAF; for (let i = p.perches.length - 1; i >= 0; i--) { const q = p.perches[i]; if ((q.k === 'stand' || q.k === 'work' || q.k === 'pray') && S.blocked(q.x, q.z, 0.24, q.y, 1.7)) p.perches.splice(i, 1); } S.skip = -1;
     p.things.forEach((t, i) => (t.used = this.gone(p, i))); this.ways.settle(p); yield* this.ways.survey(p); p.made = true; this.burnT = 0;
   }
   /** Rooms left far behind give their triangles back. */
@@ -76,13 +80,19 @@ export class Rooms {
   private pass(u: Unit, w: Way, now: boolean) {
     if (Math.abs(u.y - w.y) > 1.3) return; const dx = u.x - w.x, dz = u.z - w.z, f = dx * w.nx + dz * w.nz, l = Math.abs(dx * w.nz - dz * w.nx); if (l > w.w / 2 + 0.55 || Math.abs(f) > 1.55) return;
     if (Math.abs(f) < 0.55) { if (w.hold > 0 || w.open > 0.02) { w.hold = Math.max(w.hold, 0.5); return; } } const near = -(u.vx * w.nx + u.vz * w.nz) * Math.sign(f); if (near < 0.25 && !(now && Math.abs(f) < 0.8)) return;
-    if (w.open < 0.02 && w.hold <= 0) { w.want = f > 0 ? 1 : -1; this.g.audio.at('puerta', w.x, w.y + 1.2, w.z, w.w > 1.5 ? 0.8 : 0.5, w.w > 1.5 ? 0.72 : 1); if (u === this.g.hero && !u.act && u.fig && u.fig.acting === '') u.fig.action('Interact', 2.1, true, 0.12); } w.hold = Math.max(w.hold, 1.8);
+    if (w.open < 0.7) w.haste = Math.max(w.open < 0.02 ? 2.3 : w.haste, Math.min(5.2, 1 + near * 0.85)); if (w.open < 0.02 && w.hold <= 0) { w.want = f > 0 ? 1 : -1; this.g.audio.at('puerta', w.x, w.y + 1.2, w.z, w.w > 1.5 ? 0.8 : 0.5, w.w > 1.5 ? 0.72 : 1); if (u === this.g.hero && !u.act && u.fig && u.fig.acting === '') u.fig.action('Interact', 2.1, true, 0.12); } w.hold = Math.max(w.hold, 1.8);
   }
   private swing(dt: number) {
     const h = this.g.hero; for (const w of this.doors) {
-      if (!h.riding && !h.dead) this.pass(h, w, true); if (w.hold <= 0 && w.open <= 0) continue; const was = w.open; w.hold -= dt; w.open = clamp(w.open + (w.hold > 0 ? 2.3 : -1.35) * dt, 0, 1); const k = ease(w.open), free = w.open > 0.32;
-      for (const l of w.leaves) { const a = l.dir * w.want * k * SWING; l.turn!.z = Math.sin(a); l.turn!.w = Math.cos(a); const s = l.solid!; if (free) s.y0 = s.y1 = -1e4; else { s.y0 = l.y; s.y1 = l.y + l.h; } } if (was > 0 && w.open === 0) this.g.audio.at('portazo', w.x, w.y + 1, w.z, w.w > 1.5 ? 0.8 : 0.42, w.w > 1.5 ? 0.7 : 1);
+      if (!h.riding && !h.dead) this.pass(h, w, true); if (w.hold <= 0 && w.open <= 0) continue; const was = w.open, shuts = (w.hold -= dt) <= 0, to = clamp(was + (shuts ? -1.35 : w.haste) * dt, 0, 1), a = w.want * ease(to) * SWING;
+      if (shuts && this.meets(w, a, false)) { w.hold = 0.35; continue; } // it waits for whoever stands in its way
+      w.open = to; for (const l of w.leaves) this.turn(l, l.dir * a); for (const l of w.leaves) HINGES.addUpdateRange(l.turn, 4); HINGES.needsUpdate = true; if (to !== was) this.g.engine.view.stir(w.x, w.z); if (!shuts && to !== was) this.meets(w, a, true); if (was > 0 && w.open === 0) this.g.audio.at('portazo', w.x, w.y + 1, w.z, w.w > 1.5 ? 0.8 : 0.42, w.w > 1.5 ? 0.7 : 1);
     }
+  }
+  /** Whether the leaves of a door, turned this far, touch somebody; `push` moves them out of the way. */
+  private meets(w: Way, a: number, push: boolean): boolean {
+    let any = false; const g = this.g, each = (u: Unit) => { if (!u.alive || u.hidden || Math.abs(u.x - w.x) > 2.4 || Math.abs(u.z - w.z) > 2.4 || Math.abs(u.y - w.y) > 1.6) return; for (const l of w.leaves) { const q = l.yaw + l.dir * a, x = l.dir * Math.cos(q), z = -l.dir * Math.sin(q), dx = u.x - l.x, dz = u.z - l.z, t = clamp(dx * x + dz * z, 0, l.w); if (len(dx - x * t, dz - z * t) < u.girth + (push ? 0.06 : 0.02)) { any = true; if (push && !u.still) this.clear(u); } } };
+    each(g.hero); for (const u of g.fighters) each(u); for (const u of g.war.folk) each(u); g.story.each(each); return any;
   }
   private bodies() {
     const g = this.g, each = (u: Unit) => { if (!u.alive) return; u.room = this.where(u.x, u.y, u.z); if (u.beast || u.dist > AROUND) return; for (const w of this.doors) if (Math.abs(w.x - u.x) < 2 && Math.abs(w.z - u.z) < 2) this.pass(u, w, false); };
@@ -94,19 +104,20 @@ export class Rooms {
     this.at = null; let key = 0; const show = (p: Plan, y: number, more: number) => {
       if (!p.mesh) return; const f = p.floor(y), one = p.kind === 'hall', lo = one ? f : Math.max(0, f - more), hi = one ? f : Math.min(p.storeys.length - 1, f + 1), G = p.mesh.geometry, all = G.index!.count, a = p.cuts[lo] ?? 0, b = p.cuts[hi + 1] ?? all; if (p.shown) { const r = G.drawRange, s = Math.min(r.start, a), q = Math.max(r.start + r.count, b); G.setDrawRange(s, q - s); return; } p.shown = p.mesh.visible = true; G.setDrawRange(a, b - a);
     };
-    for (const p of this.near) { if (p.mesh) p.shown = p.mesh.visible = false; } for (const p of this.near) if (p.ready && p.has(e.x, e.y, e.z, 0)) { this.at = p; show(p, e.y - 1.3, 1); }
+    for (const p of this.near) { if (p.mesh) p.shown = p.mesh.visible = false; } for (const p of this.near) if (p.ready && p.has(e.x, e.y, e.z, 0)) { this.at = p; show(p, e.y - 0.12, 1); }
     for (const p of this.near) { if (!p.ready) continue; for (const w of p.ways) { if (w.leaves.length && w.open < 0.02) continue; const dx = e.x - w.x, dz = e.z - w.z, f = dx * w.nx + dz * w.nz, d = len(dx, dz); if (d > (w.leaves.length ? SIGHT : BARE) || Math.abs(e.y - w.y) > 16 || !this.g.sees(w.x, w.y + 1.1, w.z, 2.2)) continue; if (f > -0.3 && p !== this.at) show(p, w.y + 0.3, 0); if (f < 0.3 && (p === this.at || p.shown)) { const q = this.through(w, p); if (q && q !== this.at) show(q, w.y + 0.3, 0); } } if (p.shown) key = (key * 31 + p.seed) | 0; }
     if (key !== this.seen) { this.seen = key; this.burnT = 0; }
   }
   /** Rooms near the lens become boxes in which the sky and the lamps of the street count for less. */
   private light() {
     const L = this.near, P = U.uRoomP.value, Q = U.uRoomQ.value; let n = 0; for (const p of L) { if (n >= ROOMS) break; if (p.open || !p.shown) continue; P[n].set(p.x, p.y0 - 0.35, p.z, p.y1); Q[n++].set(p.c, p.s, p.hw, p.hd); } U.uRoomN.value = n;
+    { const c = U.uSunCol.value, a = U.uAmbient.value, up = Math.max(0, U.uSunDir.value.y) * 0.16 + 0.03; let m = 0; const e = this.g.engine.view.camera.position; for (const p of L) if (p.open && p.shown && m < 2 && len(p.x - e.x, p.z - e.z) - Math.max(p.hw, p.hd) < 9) { m++; this.g.fx.lamps.push({ x: p.x, y: p.y0 + (p.hd ? 1.75 : 2.5), z: p.z, r: Math.max(p.hw, p.hd) + 2.6, c: [c.x * up * 1.05 + a.x * 0.42, c.y * up + a.y * 0.4, c.z * up * 0.86 + a.z * 0.34] }); } } // canvas glows with the day behind it
     const F = U.uFill.value, p = this.at && !this.at.open ? this.at : L.find((q) => q.shown && !q.open); if (!p) { this.g.engine.roof = 0; F.set(0, 0, 0, 0.2); return; }
     const s = U.uSunDir.value, c = U.uSunCol.value; let k = 0; for (const q of p.panes) { const i = -(q.nx * s.x + q.nz * s.z); if (i > 0) k += q.a * i; } k = Math.min(0.16, (k * 0.24) / Math.max(12, p.area)); F.set(c.x * k * 1.04, c.y * k, c.z * k * 0.9, p.mean * 1.1);
-    for (const f of this.flames) if (f.in === p && Math.abs(f.y - this.g.engine.view.camera.position.y) < 2.8) { const w = f.low ? WICK : HEARTH, b = ((f.low ? 0.5 + f.s * 0.8 : 0.5 + 0.6 * f.s) * 1.15) / (30 + p.area * 0.6); F.x += w[0] * b; F.y += w[1] * b; F.z += w[2] * b * 0.9; } // what the walls give back of every flame
+    for (const f of this.flames) if (f.in === p && !f.mute && Math.abs(f.y - this.g.engine.view.camera.position.y) < 2.8) { const w = f.low ? WICK : HEARTH, b = (f.low ? 0.5 + f.s * 0.8 : 0.5 + 0.6 * f.s) / (30 + p.area * 0.6); F.x += w[0] * b; F.y += w[1] * b; F.z += w[2] * b * 0.9; } if (p.kind === 'hall') F.set(F.x * 0.62, F.y * 0.6, F.z * 0.58, F.w); // what the walls give back of every flame
     if (p !== this.at) { this.g.engine.roof = 0; return; } // the eye settles on what there is: daylight, what the floor gives back, and the fires of this storey
     const A = U.uAmbient.value, B = U.uBounce.value, X = this.g.engine.view.grade.exposure, Y = (r: number, g: number, b: number) => r * 0.21 + g * 0.72 + b * 0.07, ey = this.g.engine.view.camera.position.y; let l = Y(A.x * 1.2 + B.x * 0.6, A.y * 1.06 + B.y * 0.6, A.z * 0.86 + B.z * 0.6) * p.mean + Y(F.x, F.y, F.z);
-    for (const f of this.flames) if (f.in === p && Math.abs(f.y - ey) < 2.6) l += ((f.low ? 0.36 : 0.62) * f.s * 40) / (30 + p.area * 0.6); this.g.engine.roof = clamp(0.4 / (l * X), 0.62, 2.9);
+    for (const f of this.flames) if (f.in === p && !f.mute && Math.abs(f.y - ey) < 2.6) l += ((f.low ? 0.36 : 0.62) * f.s * 40) / (30 + p.area * 0.6); this.g.engine.roof = clamp(((0.42 + 0.42 * (1 - this.g.engine.sky.dark)) * (p.kind === 'hall' ? 0.72 + 0.4 * this.g.engine.sky.dark : 1)) / (l * X), 0.62, 4.4); // a great hall stays gloomy between its windows and its candles
   }
   /** A fire that somebody would have going at this hour. */
   lit(p: Plan, f?: Fire): boolean { if (f?.hand !== undefined) return f.hand; const sky = this.g.engine.sky, h = sky.hour, dark = h < 6.8 || h > 18.2 || sky.air.cover > 0.8; if (f?.low) return dark || DIM.has(p.kind); return BUSY.has(p.kind) || (h > 5.4 && h < 9.2) || h > 16.8 || h < 0.8 || sky.air.rain > 0.2; }
@@ -162,15 +173,15 @@ export class Rooms {
   }
   private label(t: Thing): string { const g = this.g, H = g.engine.sky.hour; if (t.k === 'sleep') return H > 17 || H < 5.5 ? 'Dormir hasta el alba' : 'Dormir hasta la noche'; if (t.k === 'fire') return t.fire && this.here && this.lit(this.here, t.fire) && t.fire.s > 0 ? 'Apagar el fuego' : 'Encender el fuego'; if (t.k === 'throne' && g.war.zone('castle').owner !== 0) return ''; return t.label; }
   private use(p: Plan, t: Thing) {
-    const g = this.g, h = g.hero, hand = (n = 'Interact', v = 1.4) => { if (!h.act) h.fig!.action(n, v, true); h.quickTo(Math.atan2(t.x - h.x, t.z - h.z)); };
+    const g = this.g, h = g.hero, hand = (n = 'Interact', v = 1.4) => { if (n && !h.act) h.fig!.action(n, v, true); h.quickTo(Math.atan2(t.x - h.x, t.z - h.z)); };
     const job = g.errands.find(p, t); if (job) { hand('Interact', 1.1); g.audio.play(job.s.kind === 'pray' ? 'bless' : 'carta', 0.35); g.after(0.5, () => g.errands.look(job.e, job.s)); return; }
     if (t.k === 'search') { hand(); if (this.owner(p) === 0) g.errands.pry(p); g.audio.at('chest', t.x, t.y, t.z, 0.45); this.spend(p, t); g.after(0.45, () => this.rummage(p, t)); return; }
     if (t.k === 'fire' && t.fire) { hand('Interact', 1.3); const f = t.fire, on = !(this.lit(p, f) && f.s > 0); g.after(0.4, () => { f.hand = on; if (on) { f.s = Math.max(f.s, 0.72); g.fx.emit(FX.glow, f.x, f.y + 0.2, f.z, { n: 14, v: 0.6, up: 1.6, s: 0.03, life: 1.1, c: [1, 0.45, 0.1], r: 0.2 }); } g.fx.emit(FX.smoke, f.x, f.y + 0.3, f.z, { n: 3, v: 0.2, up: 0.7, s: 0.2, gs: 0.3, life: 1.6, c: [0.3, 0.29, 0.28], a: 0.35, r: 0.12 }); g.audio.at('lumbre', f.x, f.y, f.z, 0.8); this.burnT = 0; }); return; }
     if (t.k === 'sleep') { if (g.calm < 8 || g.mobs.some((m) => m.side === 1 && m.alive && m.distTo(h) < 30)) { g.hud.toast('No puedes dormir con enemigos cerca'); g.audio.play('deny', 0.4); return; } const H = g.engine.sky.hour, night = H > 17 || H < 5.5, to = night ? 6.6 : 20.5; g.hud.fade(); g.pass((to - H + 24) % 24); h.hp = h.max; h.stamina = h.maxStamina; for (const m of g.mobs) if (m.side === 0 && m.alive) m.hp = m.max; h.boon('rest', 600); g.audio.play('bless', 0.3); g.hud.toast(night ? 'Has dormido hasta el alba' : 'Has dormido hasta el anochecer', 'gold'); g.store(); return; }
-    if (t.k === 'food') { hand('Use_Item', 1.3); if (p.kind !== 'bakery' || !g.errands.done.has('hornada')) this.spend(p, t); h.hp = Math.min(h.max, h.hp + h.max * 0.3); h.boon('fed', 420); g.hud.toast('Con el estómago lleno aguantas más', 'gold'); return; }
-    if (t.k === 'drink') { const wash = t.label.startsWith('Lavarte'), pay = t.label.startsWith('Pedir'); if (pay && this.owner(p) === 0) { if (g.war.res.gold < 2) { g.hud.toast('Cuesta 2 de oro'); g.audio.play('deny', 0.4); return; } g.war.res.gold -= 2; } hand(wash ? 'Interact' : 'Use_Item', 1.3); this.spend(p, t); g.audio.play(wash ? 'splash' : 'drink', 0.4); h.hp = Math.min(h.max, h.hp + h.max * (wash ? 0.12 : 0.18)); if (wash) g.fx.emit(FX.smoke, h.x, h.y + 1.5, h.z, { n: 6, v: 0.9, up: 0.6, s: 0.03, life: 0.5, g: 7, c: [0.6, 0.7, 0.78], a: 0.5 }); else h.boon('warm', 420); g.hud.toast(wash ? 'El agua está helada, y sienta bien' : 'Entras en calor'); return; }
-    if (t.k === 'pray') { this.spend(p, t); hand('Interact', 0.9); g.audio.play('bless', 0.6); h.boon('bless', 900); h.potions = Math.max(h.potions, Math.min(3, h.maxPotions)); g.wave(h.x, h.z, 5, [0.5, 1, 0.6], 1); g.hud.toast('Sientes que alguien te guarda la espalda', 'gold'); return; }
-    if (t.k === 'hone') { this.spend(p, t); hand('Interact', 1.1); g.audio.at('parry', t.x, t.y, t.z, 0.35); g.fx.emit(FX.spark, t.x, t.y + 0.2, t.z, { n: 18, v: 3, up: 1, s: 0.016, life: 0.4, g: 8, c: [1, 0.7, 0.3] }); h.boon('hone', 900); g.hud.toast('El acero corta como nuevo', 'gold'); return; }
+    if (t.k === 'food') { hand('', 1); h.sip('loaf', 1.2); if (p.kind !== 'bakery' || !g.errands.done.has('hornada')) this.spend(p, t); h.hp = Math.min(h.max, h.hp + h.max * 0.3); h.boon('fed', 420); g.hud.toast('Con el estómago lleno aguantas más', 'gold'); return; }
+    if (t.k === 'drink') { const wash = t.label.startsWith('Lavarte'), pay = t.label.startsWith('Pedir'); if (pay && this.owner(p) === 0) { if (g.war.res.gold < 2) { g.hud.toast('Cuesta 2 de oro'); g.audio.play('deny', 0.4); return; } g.war.res.gold -= 2; } hand(wash ? 'Interact' : '', 1.3); if (!wash) h.sip('flask', 1.2); this.spend(p, t); g.audio.play(wash ? 'splash' : 'drink', 0.4); h.hp = Math.min(h.max, h.hp + h.max * (wash ? 0.12 : 0.18)); if (wash) g.fx.emit(FX.smoke, h.x, h.y + 1.5, h.z, { n: 6, v: 0.9, up: 0.6, s: 0.03, life: 0.5, g: 7, c: [0.6, 0.7, 0.78], a: 0.5 }); else h.boon('warm', 420); g.hud.toast(wash ? 'El agua está helada, y sienta bien' : 'Entras en calor'); return; }
+    if (t.k === 'pray') { this.spend(p, t); hand('Interact', 0.9); g.audio.play('bless', 0.6); h.boon('bless', 900); h.potions = Math.max(h.potions, Math.min(3, h.maxPotions)); g.wave(h.x, h.z, 5, [0.5, 1, 0.6], 1); g.hud.toast('El Ciervo te protege durante un rato', 'gold'); return; }
+    if (t.k === 'hone') { this.spend(p, t); hand('Interact', 1.1); g.audio.at('parry', t.x, t.y, t.z, 0.35); g.fx.emit(FX.spark, t.x, t.y + 0.2, t.z, { n: 18, v: 3, up: 1, s: 0.016, life: 0.4, g: 8, c: [1, 0.7, 0.3] }); h.boon('hone', 900); g.hud.toast('Tu arma vuelve a cortar bien', 'gold'); return; }
     if (t.k === 'throne') { const q = p.perches.find((o) => o.k === 'seat' && len(o.x - t.x, o.z - t.z) < 1.4); if (q) h.settleOn(q); return; }
     if (t.k === 'read') { hand('Interact', 1.1); g.after(0.35, () => g.errands.read(p, t)); }
   }
@@ -196,5 +207,5 @@ export class Rooms {
   /** The far side has no houses. */
   shut() { if (this.closed) return; this.closed = true; for (const p of this.plans) if (p.mesh) p.shown = p.mesh.visible = false; U.uRoomN.value = 0; U.uFill.value.set(0, 0, 0, 0.2); this.g.engine.roof = 0; this.at = this.here = null; this.g.fx.indoor([], false); }
   /** Pushes a body out of whatever it overlaps. */
-  clear(u: Unit) { const p = BODY; p.x = u.x; p.z = u.z; this.g.solids.push(p, u.spec.r, u.y, u.tall); u.x = p.x; u.z = p.z; }
+  clear(u: Unit) { const p = BODY; p.x = u.x; p.z = u.z; this.g.solids.push(p, u.girth, u.y, u.tall); u.x = p.x; u.z = p.z; }
 }

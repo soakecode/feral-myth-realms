@@ -15,7 +15,7 @@
 #hud.ended>:not(.pane):not(.h-black){visibility:hidden}#hud:not(.deep) .a-wave{display:none}#hud.deep .h-fps{top:150px}
 #hud.deep .h-comp,#hud.deep .h-map,#hud.deep .h-goal,#hud.deep .h-res,#hud.deep .h-ask{display:none}#hud.deep .h-feed{top:26px}
 #hud.chapter>:not(.k-card):not(.h-black):not(.h-fps){opacity:0!important;transition:opacity .3s}
-#hud.stage>:not(.t-talk):not(.t-live):not(.k-bar):not(.k-card):not(.pane):not(.h-black):not(.h-fps){visibility:hidden}
+#hud.stage>:not(.t-talk):not(.t-live):not(.t-pass):not(.k-bar):not(.k-card):not(.pane):not(.h-black):not(.h-fps){visibility:hidden}
 #hud .a-scope:not(.off)~.h-ask,#hud:has(.a-scope:not(.off)) .h-ask{display:none}
 #hud.gun .h-cross>i{width:3px;height:3px;left:-1.5px;top:-1.5px}
 #hud.works-on .h-sk,#hud.works-on .a-gun,#hud.works-on .a-ret{display:none}

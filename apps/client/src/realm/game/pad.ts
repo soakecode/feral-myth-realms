@@ -23,7 +23,7 @@ export class Pad {
   private readonly was = new Array<boolean>(17).fill(false); private readonly now = new Array<boolean>(17).fill(false); private readonly held = new Map<number, string>(); private readonly taps: string[] = [];
   private where: Where = 'menu'; private run = false; private lb = 0; private lbUsed = false; private rep = 0; private repT = 0; private shake = 0; private fast = 0; private spot: DOMRect | null = null; private told = false; private aimed: Element | null = null; private id = ''; private maker = 0;
   constructor(private readonly I: Input, private readonly g: Game, private readonly live: () => boolean) {
-    const hand = () => this.leave(); addEventListener('keydown', hand); addEventListener('mousedown', hand); addEventListener('mousemove', (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 6) hand(); });
+    const hand = () => this.leave(); addEventListener('keydown', hand); addEventListener('mousedown', hand); addEventListener('gamepadconnected', () => (this.rest = 0)); addEventListener('mousemove', (e) => { if (Math.abs(e.movementX) + Math.abs(e.movementY) > 6) hand(); });
   }
   /** The button A would press, marked by hand: the page may not have the keyboard. */
   private aim(e: Element | null) { if (this.aimed === e) return; this.aimed?.classList.remove('aimed'); this.aimed = e; e?.classList.add('aimed'); }
@@ -32,21 +32,23 @@ export class Pad {
   private hit(b: number) { return this.now[b] && !this.was[b]; }
   private tap(c: string) { this.I.press(c); this.taps.push(c); }
   private hold(b: number, c: string) { this.I.press(c); this.held.set(b, c); }
-  private pad(): Gamepad | null { const l = navigator.getGamepads?.() ?? []; for (const p of l) if (p?.connected && p.buttons.length >= 12) return p; return null; }
+  /** Asking the browser for its pads every frame costs more than reading one: with none about, it is asked twice a second. */
+  private rest = 0;
+  private pad(): Gamepad | null { if (this.rest-- > 0) return null; const l = navigator.getGamepads?.() ?? []; for (const p of l) if (p?.connected && p.buttons.length >= 12) { this.rest = 0; return p; } this.rest = 30; return null; }
   private place(): Where { if (!this.live()) return 'menu'; const g = this.g, H = g.hud; return H.panel ? 'panel' : H.card.on || H.talk.on ? 'talk' : H.gifts.on ? 'gift' : g.mode === 'command' ? 'command' : g.works.pick ? 'works' : 'play'; }
 
   update(dt: number) {
-    const I = this.I, p = this.pad(); for (const c of this.taps) I.drop(c); this.taps.length = 0; if (!p) { this.leave(); return; }
+    const I = this.I, p = this.pad(); for (const c of this.taps) I.drop(c); this.taps.length = 0; const H = this.g.haptics; if (!p) { if (I.touch && this.g.settings.rumble && !this.g.paused && this.live()) H.update(dt, null, true); else H.hush(); this.leave(); return; }
     for (let i = 0; i < 17; i++) { this.was[i] = this.now[i]; const b = p.buttons[i]; this.now[i] = !!b && (b.pressed || b.value > 0.4); } const [lx, ly] = curve(p.axes[0] ?? 0, p.axes[1] ?? 0, 0.16, 1.15), [rx, ry] = curve(p.axes[2] ?? 0, p.axes[3] ?? 0);
-    if (!I.pad) { if (!this.now.some(Boolean) && !lx && !ly && !rx && !ry) return; I.pad = true; document.body.classList.add('padded'); if (this.live() && !this.told && this.g.audio.asleep) { this.told = true; this.g.hud.toast('Pulsa una tecla o haz clic una vez para que suene el juego'); } }
+    if (!I.pad) { H.hush(); if (!this.now.some(Boolean) && !lx && !ly && !rx && !ry) return; I.pad = true; document.body.classList.add('padded'); if (this.live() && !this.told && this.g.audio.asleep) { this.told = true; this.g.hud.toast('Pulsa una tecla o haz clic una vez para que suene el juego'); } }
     if (p.id !== this.id) { this.id = p.id; this.maker = sony(p.id); } I.ps = this.maker;
     const at = this.place(); if (at !== this.where) { this.release(); this.where = at; this.spot = null; this.rep = 0; this.aim(null); if (at !== 'panel' && at !== 'menu') (document.activeElement as HTMLElement | null)?.blur?.(); }
     for (const [b, c] of this.held) if (!this.now[b]) { this.held.delete(b); I.drop(c); }
     // one step per push of the stick or the cross, then a steady pace
     const vx = +this.now[B.right] - +this.now[B.left] || (Math.abs(lx) > 0.5 ? Math.sign(lx) : 0), vy = +this.now[B.down] - +this.now[B.up] || (Math.abs(ly) > 0.5 ? Math.sign(ly) : 0), dir = Math.abs(ly) > Math.abs(lx) || !vx ? (vy ? (vy > 0 ? 3 : 1) : 0) : vx > 0 ? 2 : 4; let step = 0; if (dir !== this.rep) { this.rep = dir; this.repT = 0.38; step = dir; } else if (dir && (this.repT -= dt) < 0) { this.repT = 0.11; step = dir; }
-    if (at === 'menu' || at === 'panel') this.menu(at, step, ry, dt); else if (at === 'talk') { if (this.hit(B.a) || this.hit(B.x) || this.hit(B.b)) this.tap('Enter'); if (step === 1) this.tap('ArrowUp'); if (step === 3) this.tap('ArrowDown'); if (this.hit(B.menu) && this.g.hud.card.on) this.tap('Escape'); }
+    if (at === 'menu' || at === 'panel') this.menu(at, step, ry, dt); else if (at === 'talk') { for (const b of [B.a, B.x, B.b]) if (this.hit(b)) this.hold(b, 'Enter'); I.stick[1] = -ly; I.dx += rx * 900 * dt; I.dy += ry * 520 * dt; if (step === 1) this.tap('ArrowUp'); if (step === 3) this.tap('ArrowDown'); if (this.hit(B.menu)) this.tap('Escape'); }
     else if (at === 'command') this.command(lx, ly, rx, ry); else this.play(at, lx, ly, rx, ry, dt);
-    this.rumble(p);
+    this.rumble(p, dt);
   }
 
   // ---- playing ------------------------------------------------------------------------------------------------------
@@ -71,8 +73,10 @@ export class Pad {
     const I = this.I, O = this.g.hud.orders; I.stick[0] = lx; I.stick[1] = -ly; I.mx = innerWidth / 2; I.my = innerHeight / 2; const turn = (b: number, c: string, on: boolean) => { if (on && !this.held.has(b)) this.hold(b, c); else if (!on && this.held.has(b)) { this.held.delete(b); I.drop(c); } }; turn(90, 'KeyQ', rx < -0.3); turn(91, 'KeyE', rx > 0.3); I.wheel += ry * 0.35;
     if (this.hit(B.a)) O.brush(true); else if (this.now[B.a]) O.brush(false); if (this.hit(B.x) || this.hit(B.rt)) this.tap('M2'); if (this.hit(B.y)) O.cycle(); if (this.hit(B.b) || this.hit(B.menu)) this.tap('Tab'); if (this.hit(B.up)) this.tap('KeyZ'); if (this.hit(B.left)) this.tap('KeyX'); if (this.hit(B.right)) this.tap('KeyC'); if (this.hit(B.lb)) this.tap('KeyT'); if (this.hit(B.rb)) this.tap('KeyG');
   }
-  private rumble(p: Gamepad) {
-    const s = this.live() ? this.g.hero.shake : 0, up = s - this.shake; this.shake = s; if (up < 0.12 || !this.g.settings.rumble || this.g.paused) return; const m = p.vibrationActuator; if (!m?.playEffect) return; void m.playEffect('dual-rumble', { duration: 90 + s * 190, strongMagnitude: Math.min(1, s * 0.85), weakMagnitude: Math.min(1, 0.25 + s * 0.5) }).catch(() => undefined);
+  /** Every blow says what it feels like; explosions, falls and roars are told by how much they shake the view. */
+  private rumble(p: Gamepad, real: number) {
+    const g = this.g, H = g.haptics, s = this.live() ? g.hero.shake : 0, up = s - this.shake; this.shake = s; if (!g.settings.rumble || g.paused || !this.live()) { H.hush(); return; }
+    if (up > 0.12) H.give(s * 0.7, 0.2 + s * 0.45, 80 + s * 180); H.update(real, p, false);
   }
 
   // ---- menus ----------------------------------------------------------------------------------------------------------

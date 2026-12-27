@@ -23,6 +23,12 @@ const GIFT = chime([440, 554, 659, 880], 0.11, 0.42), MEMORY = chime([784, 932, 
 const pluck = (base: number[]): Fn => { let b = new Float32Array(1), p = 0, w = 0; return (t, i, s) => { if (i === 0) { b = new Float32Array(Math.round(s.sr / base[s.v] - 0.5)); p = 0; w = 0; let l = 0; for (let k = 0; k < b.length; k++) { l += (Math.random() * 2 - 1 - l) * 0.55; b[k] = l - (k > b.length * 0.18 ? 0 : l * 0.5); } } const y = b[p], q = (p + 1) % b.length; b[p] = (y * 0.52 + b[q] * 0.48) * 0.9968; p = q; w += (y - w) * 0.4; return w * 0.8 + s.bp(y, 210, 2.5) * 0.35 + s.bp(y, 480, 3, 1) * 0.2 + s.hp(s.n(), 1800) * E(-t * 260) * 0.05; }; };
 
 export const MORE: Record<string, [number, number, Fn]> = {
+  // ---- steel on whatever it finds ----
+  corte: [0.38, 4, (t, _i, s) => s.bp(s.n(), 5400 - t * 15000 + s.v * 320, 1.1) * E(-t * 58) * 0.75 + s.lp(s.n(), 1850) * E(-t * 34) * 1.05 + s.ph(50 + 118 * E(-t * 30)) * E(-t * 16) * 1.15 + (t < 0.034 ? 0 : s.bp(s.n(), 780 + s.v * 70, 1.8, 1) * E(-(t - 0.034) * 21) * (0.4 + 0.6 * Math.random()) * 0.85)],
+  placa: [0.5, 4, (t, _i, s) => ring(s, t, [318 + s.v * 23, 703, 1290, 2130, 3370], 0.055) * 0.6 + s.hp(s.n(), 2600) * E(-t * 130) * 0.75 + s.ph(58 + 135 * E(-t * 36), 9) * E(-t * 16) * 1.25 + s.lp(s.n(), 880) * E(-t * 31) * 0.95],
+  hueso: [0.36, 4, (t, _i, s) => { let x = s.ph(82 + 130 * E(-t * 40), 9) * E(-t * 22) * 0.9 + s.lp(s.n(), 1300) * E(-t * 40) * 0.8; for (let k = 0; k < 4; k++) { const u = t - k * (0.011 + s.r[k] * 0.02); if (u >= 0) x += s.bp(s.n(), 1300 + s.r[k + 4] * 1900, 5, k) * E(-u * 95) * (0.9 - k * 0.15); } return x; }],
+  mazo: [0.55, 3, (t, _i, s) => s.ph(38 + 125 * E(-t * 21) + s.v * 4) * E(-t * 9.5) * 1.5 + s.lp(s.n(), 1050) * E(-t * 25) * 1.15 + s.bp(s.n(), 1750, 1.2) * E(-t * 75) * 0.45],
+  mandoble: [0.52, 3, (t, _i, s) => { const e = Math.sin(Math.min(1, t / 0.42) * 3.14) ** 2, f = 190 + s.v * 26 + 880 * Math.sin(Math.min(1, t / 0.4) * 3.14); return s.bp(s.n(), f, 1.9) * e + s.bp(s.n(), f * 2.2, 2.6, 1) * e * 0.35 + s.lp(s.n(), 150, 2) * e * 1.3; }],
   // ---- instruments ----
   laud: [2.8, 3, pluck([110, 220, 440])],
   flauta: [3.4, 2, (t, _i, s) => { const f = 440 * (s.v + 1) * (1 + 0.0055 * Math.sin(t * 32) * Math.min(1, Math.max(0, t - 0.35) * 2.5) - 0.02 * E(-t * 40)), a = Math.min(1, t / 0.07); return (s.ph(f) + 0.28 * s.ph(f * 2, 1) + 0.1 * s.ph(f * 3, 2)) * a * (0.94 + 0.06 * Math.sin(t * 32)) + s.bp(s.n(), f * 2, 4) * 0.07 * a + s.hp(s.n(), 2500) * (0.012 + 0.09 * E(-t * 45)); }],
@@ -81,7 +87,6 @@ export const MORE: Record<string, [number, number, Fn]> = {
   oleada: [2, 1, (t, _i, s) => { const h = s.ph(98) + 0.6 * s.ph(196.6, 1) + 0.4 * s.ph(294, 2) + 0.25 * s.ph(392.8, 3), swell = t < 0.9 ? (t / 0.9) ** 3 : E(-(t - 0.9) * 16); return s.lp(h, 280 + 900 * Math.min(1, t * 1.6)) * env(t - Math.min(t, 0.75), 0.12, 0.5) * Math.min(1, Math.max(0, t - 0.75) * 9) * 0.8 + (s.hp(s.n(), 900) * 0.35 + s.ph(220 + t * 260, 4) * 0.25) * swell + knock(s, t, 0.9, 500, 9, 1) * 1.5; }],
   don: [1.4, 1, (t, i, s) => GIFT(t, i, s) * 0.6 + s.ph(110, 5) * env(t, 0.08, 0.45) * 0.7 + s.hp(s.n(), 4500) * env(t, 0.3, 0.3) * 0.12 + knock(s, t, 0, 900, 30, 0) * 0.5],
   mira: [0.8, 1, (t, _i, s) => { const e = (t / 0.8) ** 1.6, f = 620 + 2300 * t * t; return (s.ph(f) * 0.6 + s.ph(f * 1.012, 1) * 0.4 + s.bp(s.n(), f * 1.5, 6) * 0.2) * e * (0.75 + 0.25 * Math.sin(t * t * 140)) + s.hp(s.n(), 3000) * E(-t * 110) * 0.3; }],
-  voz: [0.05, 5, (t, _i, s) => { const f = [330, 370, 415, 294, 349][s.v]; return (s.ph(f * (1 + t * 0.9)) + 0.22 * s.ph(f * 2, 1)) * Math.sin(Math.min(1, t / 0.05) * 3.14) ** 2 + s.lp(s.n(), 900) * E(-t * 180) * 0.08; }],
   carta: [2.6, 1, (t, _i, s) => ring(s, t, [98, 196.5, 261, 392, 543], 1.1) * env(t, 0.008, 1.4) * 0.6 + knock(s, t, 0, 1200, 35, 0) * 0.7 + s.bp(s.n(), 560 + 240 * Math.sin(t * 2.2), 1.8) * env(Math.max(0, t - 0.25), 0.8, 0.5) * 0.45],
   eco: [2, 1, (t, i, s) => MEMORY(t, i, s) * (0.8 + 0.2 * Math.sin(t * 31)) * 0.5 + s.ph(196, 5) * env(t, 0.35, 0.6) * 0.25 + s.hp(s.n(), 5200) * E(-t * 40) * 0.25 + s.bp(s.n(), 1800 - t * 500, 9) * env(t, 0.6, 0.45) * 0.09],
 };

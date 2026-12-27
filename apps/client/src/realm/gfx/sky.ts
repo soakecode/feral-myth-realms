@@ -6,9 +6,9 @@ type Key = { s: number; zen: number[]; hor: number[]; glow: number[]; sun: numbe
 const KEYS: Key[] = [
   { s: -0.28, zen: [0.008, 0.014, 0.038], hor: [0.024, 0.038, 0.072], glow: [0.03, 0.045, 0.075], sun: [0.3, 0.42, 0.66], amb: [0.05, 0.072, 0.125], bounce: [0.018, 0.021, 0.028], exp: 1.75, fog: 0.0013 },
   { s: -0.07, zen: [0.045, 0.07, 0.17], hor: [0.3, 0.2, 0.2], glow: [0.62, 0.24, 0.1], sun: [0.3, 0.3, 0.42], amb: [0.11, 0.12, 0.2], bounce: [0.05, 0.04, 0.04], exp: 1.5, fog: 0.0014 },
-  { s: 0.05, zen: [0.1, 0.17, 0.37], hor: [0.72, 0.43, 0.29], glow: [1.45, 0.56, 0.18], sun: [3.9, 1.85, 0.72], amb: [0.19, 0.21, 0.31], bounce: [0.13, 0.095, 0.07], exp: 1.18, fog: 0.0013 },
-  { s: 0.28, zen: [0.13, 0.28, 0.6], hor: [0.8, 0.7, 0.57], glow: [1.05, 0.62, 0.28], sun: [6.2, 4.3, 2.45], amb: [0.23, 0.31, 0.46], bounce: [0.15, 0.125, 0.08], exp: 1.0, fog: 0.00095 },
-  { s: 0.85, zen: [0.09, 0.24, 0.6], hor: [0.56, 0.7, 0.86], glow: [0.55, 0.46, 0.33], sun: [6.4, 5.7, 4.6], amb: [0.26, 0.36, 0.54], bounce: [0.17, 0.15, 0.1], exp: 0.95, fog: 0.0007 },
+  { s: 0.05, zen: [0.1, 0.17, 0.37], hor: [0.72, 0.43, 0.29], glow: [1.45, 0.56, 0.18], sun: [3.9, 1.85, 0.72], amb: [0.23, 0.25, 0.36], bounce: [0.19, 0.14, 0.1], exp: 1.18, fog: 0.0013 },
+  { s: 0.28, zen: [0.13, 0.28, 0.6], hor: [0.8, 0.7, 0.57], glow: [1.05, 0.62, 0.28], sun: [6.2, 4.3, 2.45], amb: [0.3, 0.39, 0.55], bounce: [0.25, 0.205, 0.135], exp: 1.0, fog: 0.00095 },
+  { s: 0.85, zen: [0.09, 0.24, 0.6], hor: [0.56, 0.7, 0.86], glow: [0.55, 0.46, 0.33], sun: [6.4, 5.7, 4.6], amb: [0.35, 0.46, 0.65], bounce: [0.29, 0.25, 0.165], exp: 0.95, fog: 0.0007 },
 ];
 
 export class Sky {
@@ -49,7 +49,7 @@ void main(){
       vec3 lit=uSunCol*(.17+.6*edge*(1.-cv))*shade+uAmbient*1.05+uGlow*edge*.4;
       vec3 dark=uAmbient*.62+uHorizon*.16;
       vec3 cl=mix(dark,lit,.3+.7*shade);
-      cl*=mix(1.,.42+1.05*n,uAir.x);cl+=vec3(.75,.85,1.15)*uAir.w*(.25+1.6*max(0.,n-.35));
+      cl*=mix(1.,.42+1.05*n,uAir.x)*mix(1.,.34+1.5*smoothstep(.3,.72,n)*(.5+.5*shade),uAir.y*.8);cl+=vec3(.75,.85,1.15)*uAir.w*(.25+1.6*max(0.,n-.35));
       c=mix(c,mix(cl,skyBase(d),exp(-d.y*9.)*.85),cv*smoothstep(.012,.15,d.y)*.94);
     }
     float ci=(1.-uAir.x)*texture(uNoise,p*vec2(.33,1.1)*.8+w*2.).g;
@@ -95,7 +95,7 @@ void main(){
   private overcast() {
     const a = this.air, c = a.cover, Z = U.uZenith.value, H = U.uHorizon.value, M = U.uAmbient.value, f = a.flash, dim = 1 - 0.3 * a.rain;
     U.uAir.value.set(c, a.rain, a.wet, f); U.uWind.value.z = a.wind; U.uFog.value.x = U.uFog.value.x * (1 + 0.8 * c + 2.6 * a.rain) + a.haze * 0.0105; U.uFog.value.z = 0.00012 + a.haze * 0.0011 + a.rain * 0.0004;
-    if (c < 0.001 && f < 0.001) return;
+    this.view.grade.exposure *= 1 - 0.34 * a.rain * (1 - this.dark * 0.7); if (c < 0.001 && f < 0.001) return;
     const l = (Z.x + H.x) * 0.18 + (Z.y + H.y) * 0.24 + (Z.z + H.z) * 0.08, k = c * 0.88, grey = (v: T.Vector3, g: number) => v.set(v.x + (l * g * 0.93 - v.x) * k, v.y + (l * g * 0.98 - v.y) * k, v.z + (l * g * 1.08 - v.z) * k).multiplyScalar(dim), m = (M.x + M.y + M.z) / 3;
     grey(Z, 0.72); grey(H, 1.02); M.set(M.x + (m * 0.97 - M.x) * k * 0.7, M.y + (m - M.y) * k * 0.7, M.z + (m * 1.06 - M.z) * k * 0.7).multiplyScalar(1 + 0.22 * c - 0.2 * a.rain); U.uGlow.value.multiplyScalar(1 - 0.93 * c); U.uSunCol.value.multiplyScalar(1 - 0.9 * c); U.uBounce.value.multiplyScalar(1 - 0.3 * c);
     if (f > 0) { M.x += f * 0.55; M.y += f * 0.68; M.z += f * 0.95; H.x += f * 0.2; H.y += f * 0.25; H.z += f * 0.36; }

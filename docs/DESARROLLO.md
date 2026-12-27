@@ -11,6 +11,8 @@ npm run smoke
 ```
 
 - `npm test` cubre las reglas de `packages/shared` y `apps/server`, y de la isla: la coherencia de la historia y de los encargos, las oleadas y los dones, los sonidos, la voz, la música, los rostros, el movimiento de la cámara, el apoyo de pies y manos, el tiempo, el miedo de los enemigos, el mando y los rayos contra las paredes (`apps/client/test/`).
+- `obra.test.ts` levanta la isla entera y busca lo que no debe verse: caras del revés, escaleras en las que alguien se queda parado, terreno que asoma por un suelo, rocas en el aire, muebles o paredes dentro de un cuerpo, cámaras metidas en un muro. Recorre también los sitios de cada escena y comprueba que hay paso y asiento. Tarda un minuto y medio.
+- `golpe.test.ts` comprueba el combate cuerpo a cuerpo: los tiempos de cada ataque, dónde toca el filo, la vibración y los empujones.
 - `casas.test.ts` levanta todos los edificios y comprueba que se entra andando, que se llega a cada piso y que desde la puerta hay paso hasta cada asiento, cama y puesto de trabajo.
 - `mallas.test.ts` revisa los cuerpos cocidos: ninguna pieza con agujeros ni triángulos del revés, ni de cerca ni de lejos.
 - `bestias.test.ts` hace andar, trotar y galopar al caballo, al lobo y al ciervo, y comprueba que el pie que pisa no resbala.
@@ -25,25 +27,40 @@ npm run smoke
 
 ## Rendimiento de referencia
 
-Medido en un portátil con gráfica integrada Radeon Vega 8, calidad Media.
+Medido en un portátil con procesador Ryzen 5 3500U y gráfica integrada Radeon Vega 8, enchufado, con la ventana a 1872 × 872 puntos. La partida está avanzada: 44 soldados y 22 campesinos en Aliso, el sitio más cargado de la isla, en primera persona. La segunda columna es con el equipo libre; la tercera, con otros programas ocupando el procesador entero.
 
-| Situación | Resultado |
+| Calidad | Fotogramas, equipo libre | Fotogramas, equipo ocupado |
+|---|---|---|
+| Ligera | 59–60 | 51–60 |
+| Media | 60 | 41–51 |
+| Alta | 60 | 39–45 |
+| Cinemática | 60 | 31–40 |
+
+| Carga | Resultado |
 |---|---|
-| 1920 × 1080 | 47–60 fps, con resolución interna de unos 1400 × 790 |
-| 1280 × 720 | 54–60 fps |
-| Trabajo del procesador | unos 3 ms por fotograma |
-| Primera visita | 3245 KB, lista en 13–17 s |
-| Visitas siguientes | 0 KB, lista en 7–10 s |
+| Primera visita | 5355 KB, lista en 17 s |
+| Segunda visita | 0 KB, lista en 11 s |
+| Visitas siguientes | 0 KB, lista en 4–5 s |
+| Cambiar de calidad en plena partida | menos de medio segundo |
 
-Las tres primeras filas son anteriores a la historia y al Umbral, medidas con el equipo en reposo; las dos últimas, con otros programas abiertos. Con Blender abierto a la vez, a 1280 × 720, la isla da 31–52 fps y el Umbral 50–54; la versión anterior da 29–45 en esas mismas condiciones.
+En una pantalla de 60 Hz el tope son 60 fotogramas. La gráfica de un portátil comparte energía con el procesador: con otros programas trabajando puede ir a poco más de la mitad de su velocidad, y la resolución se ajusta a la que haya en cada momento. La carga también se resiente: con el procesador ocupado, la primera visita llega a 30 s.
 
-Los tiempos dependen mucho de la memoria libre y de lo que haya abierto: para saber si un cambio cuesta rendimiento, mide las dos versiones seguidas en los mismos sitios.
+**Medir un cambio.**
+
+- Mide la versión de antes y la nueva seguidas, en los mismos sitios y con lo mismo abierto. Hazlo con una partida avanzada: con la recién empezada apenas hay gente en pantalla.
+- Mide la gráfica con su propio reloj (`EXT_disjoint_timer_query_webgl2`); el tiempo entre fotogramas mezcla procesador, gráfica y espera de la pantalla.
+- `__fmr().game.engine.view.adapt = () => {}` deja quieta la resolución mientras se comparan dos imágenes.
+- Un shader con un `define` que la gráfica aún no ha usado detiene el juego la primera vez que se dibuja, aunque se haya compilado aparte. La calidad se pasa por variables.
 
 ## Recetas
 
 **Cambiar el generador de la isla.** Sube el número de `KEY` en `world/worker.ts`. Sin ese cambio, quien ya haya jugado seguirá viendo la isla anterior.
 
 **Añadir una casa.** `house()`, en `world/house.ts`, con sus medidas, plantas, puerta y oficio. El oficio decide los muebles (`world/rooms.ts`), si hay fuego y a qué va allí la gente. Después, `npx vitest run test/casas.test.ts` dice si se puede llegar a todo.
+
+**Cambiar la escena del menú.** `HOME` (cámara, objetivo y hora) y `BAND` (dónde está cada héroe), en `play.ts`. Después, `npm run build:client` y `npm run portada` repiten las dos fotos que se ven mientras carga el juego y `public/tarjeta.jpg`, la imagen que acompaña a un enlace compartido. Compila otra vez para que entren en la versión.
+
+**Construir una pieza.** `Builder` (`gfx/build.ts`) dibuja y a la vez deja su colisión. `box`, `drum`, `beam`, `turned`, `drape` y `tube` ya gastan las aristas y llevan su material; con `quad` hay que dar a cada cara el sentido de su normal, y lo que se vea por los dos lados va dentro de `b.open()`. `npx vitest run test/obra.test.ts` avisa si algo queda del revés o si lo dibujado no coincide con lo que estorba.
 
 **Añadir algo a la calle.** Una función en `world/props.ts` y su sitio en el lugar que corresponda de `world/dress.ts`. `Yard.by()` busca hueco junto a una casa y `Yard.about()`, por los alrededores.
 
@@ -59,7 +76,7 @@ Los tiempos dependen mucho de la memoria libre y de lo que haya abierto: para sa
 
 **Añadir un edificio, un talento o un poder.** `BUILD`, `PERKS` y `POWER`, en `game/defs.ts`. El efecto se aplica en `game/war.ts`, `game/hero.ts` o `game/game.ts`.
 
-**Añadir una escena.** Sus líneas van en `SCENES` (`game/tale.ts`). Una línea puede ofrecer hasta tres respuestas, y cada respuesta puede dejar una marca que después se consulta con `story.has()`. Si forma parte del recorrido, necesita además un paso en `STEPS`; el orden de esa lista es el de la historia. `npm test` comprueba que las escenas obligadas existen, que las frases caben en el cuadro y que toda decisión deja su marca.
+**Añadir una escena.** Sus líneas van en `SCENES` (`game/tale.ts`). Una línea puede ofrecer hasta tres respuestas, y cada respuesta puede dejar una marca que después se consulta con `story.has()`. Para que ocurra algo mientras se habla, añade indicaciones a la línea: `go: 'fire'` echa a andar hacia un sitio, `sit: true` espera a estar sentados, `shot: 'over'` elige el plano, `mood: 'sad'` cambia la voz y la cara, `beat: 0.8` guarda silencio antes de hablar. Los sitios son los de `mark()`, en `game/marks.ts`. Una palabra entre `*asteriscos*` lleva el énfasis. Si forma parte del recorrido, necesita además un paso en `STEPS`; el orden de esa lista es el de la historia. `npm test` comprueba que las escenas obligadas existen, que las frases caben en el cuadro y que toda decisión deja su marca.
 
 **Añadir un vecino.** Una entrada en `SOULS` (`game/town.ts`): nombre, oficio, aspecto (`WEAR`, en `game/wear.ts`) y lo que dice. Una frase puede depender del paso de la historia, de una marca, de la hora, de la lluvia o de la habitación.
 
@@ -67,17 +84,23 @@ Los tiempos dependen mucho de la memoria libre y de lo que haya abierto: para sa
 
 **Añadir un papel.** Una página más en `PAPERS`, bajo el nombre del edificio y en el orden de sus libros.
 
-**Añadir un personaje.** Una entrada en `PEOPLE` (`game/tale.ts`), sus rasgos en `LOOKS` (`gfx/faces.ts`) y su garganta en `PEOPLE` (`game/voice.ts`): tono, largo del tracto, aire y ronquera.
+**Añadir un personaje.** Una entrada en `PEOPLE` (`game/tale.ts`), su tono de piel, pelo y ojos en `LOOKS` (`gfx/faces.ts`), sus facciones y su peinado en `PEOPLE` (`tools/people/heads.py`) y su voz en `V` (`tools/voices/cast.py`). Después se rehacen `heads.bin` y las voces; ver [Recursos](RECURSOS.md#volver-a-generarlos).
 
-**Escribir un movimiento.** Una entrada en `gfx/gait.ts`: posturas a lo largo del ciclo, con los pies sobre el suelo y las manos, si hace falta, en un punto. Se calcula la primera vez que se usa.
+**Escribir un movimiento.** Una entrada en `gfx/gait.ts`: posturas a lo largo del ciclo, con los pies sobre el suelo y las manos, si hace falta, en un punto. Se calcula la primera vez que se usa. Para tomarlo de una persona real, una línea en `MAKE` (`tools/people/moves.py`) con la toma y los fotogramas; `moves.py find` busca en una toma los trozos que mejor se repiten; `calm` suaviza los gestos demasiado amplios y `near` recoge los brazos hacia el cuerpo.
 
-**Cambiar un cuerpo o una prenda.** Se esculpe en `tools/bodies.mjs` (o `tools/arms.mjs`, para los brazos en primera persona) y se cuece con `node tools/bake-cast.mjs nombre`. Tarda de uno a dos minutos por pieza. `none` solo vuelve a empaquetar. Si la prenda tapa las piernas, la altura de su bajo y su anchura arriba y abajo van en `HEMS`: por encima del bajo, la pierna se mueve con la tela. Una prenda abierta por el centro usa `cleft` en lugar de `legs`: cada mitad sigue a su pierna. Si el cinturón queda más ancho que la camisa, su medida va en `WAIST`.
+**Cambiar una prenda.** Cada conjunto es una función de `tools/people/people.py`: qué prendas lleva, de qué tejido, con qué color y qué tapa a qué. `python tools/people/people.py tools/.cache/people nombre` lo pinta en un minuto y `node tools/bake-cast.mjs none` lo empaqueta. Con `again` al final conserva los dibujos y rehace solo la forma y los pesos, en unos segundos. `LAW`, en `outfit.py`, dice cómo cuelga lo que baja de la cintura: `legs` hasta la rodilla, `gown` si baja más, `full` si además tiene vuelo. `hands()` y `gloves()` cierran el puño alrededor de un mango del grosor que se les dé.
+
+**Cambiar un arma o un casco.** Su forma está en `tools/cast.mjs`; `node tools/bake-cast.mjs nombre` la esculpe y la empaqueta. Lo que cae sobre los hombros lleva `ride` en su receta y se mueve con la ropa de debajo.
 
 **Cambiar un animal.** Su cuerpo y sus articulaciones están en `tools/beasts.mjs`; su pelo, en `gfx/coats.ts`; su paso, en `WAYS` (`gfx/beast.ts`): altura de la cadera, cuánto levanta cada pie y cuánto arquea la espalda al galope.
 
 **Cambiar lo que crece en el campo.** La lista de especies y dónde sale cada una está en `gfx/plants.ts`; sus dibujos, en `tools/bake-flora.py`.
 
-**Añadir un grito.** Una frase más en `SHOUTS` (`game/voice.ts`). Se sintetiza la primera vez que alguien la dice.
+**Ajustar un golpe.** Los tiempos salen de la animación (`arcOf()`, en `game/blow.ts`); la velocidad, el alcance, el empuje y el aturdimiento están en el `combo` de cada héroe y en los ataques de cada enemigo (`game/defs.ts`). La pausa del impacto es `bite()` y la fuerza de la vibración, `haptics.give()`, en `game/game.ts`.
+
+**Cambiar cómo habla alguien.** El timbre está en `V` y lo que hace cada estado de ánimo, en `MOOD`, los dos en `tools/voices/cast.py`. Las pausas, y la voz del dispositivo, siguen a `MOODS` (`game/prose.ts`). Una frase nueva o corregida se queda en texto hasta que se graba: `lines.mjs`, `read.py` y `pack.py`, en ese orden. `npx vitest run test/voz.test.ts` dice si falta alguna.
+
+**Añadir un grito.** Una frase más en `SHOUTS` (`game/voice.ts`), y grabarla.
 
 **Ajustar la recogida.** `LOAD`, `BLOWS`, `BEAT` y `cap()` en `game/crew.ts`. `VEIN` decide qué rocas llevan oro.
 
@@ -89,7 +112,7 @@ Los tiempos dependen mucho de la memoria libre y de lo que haya abierto: para sa
 
 **Cambiar la partida guardada.** Si `Save` deja de ser compatible, sube su versión en `game/game.ts` y en `boot.ts`. Las partidas con otra versión se ignoran.
 
-**Escribir un shader.** Usa `material()` y las funciones de `gfx/glsl.ts`, para compartir luz, niebla y sombras. Para que proyecte sombra, dale un `depthMaterial()` con `view.cast()`; si nunca se mueve y hay muchos, `view.root()` guarda su sombra y ahorra dibujarla en cada fotograma. Los mapas de sombra se leen en el shader de fragmentos: hacerlo en el de vértices bloquea algunos controladores de Windows. Dos cosas obligan a Direct3D a compilar otra vez en el primer dibujo, en cada visita y con la página parada: escribir en dos imágenes a la vez y los atributos enteros sin normalizar. Los números enteros se guardan normalizados y el shader los multiplica por 255.
+**Escribir un shader.** Usa `material()` y las funciones de `gfx/glsl.ts`, para compartir luz, niebla y sombras. Para que proyecte sombra, dale un `depthMaterial()` con `view.cast()`; si nunca se mueve y hay muchos, `view.root()` guarda su sombra y ahorra dibujarla en cada fotograma. Los mapas de sombra se leen en el shader de fragmentos: hacerlo en el de vértices bloquea algunos controladores de Windows. Dos cosas obligan a Direct3D a compilar otra vez en el primer dibujo, en cada visita y con la página parada: escribir en dos imágenes a la vez y los atributos enteros sin normalizar. Los números enteros se guardan normalizados y el shader los recupera con `floor(x * 255. + .5)`. Una tabla que se consulta con un índice distinto en cada punto entra como `uniform` (`uKind`, en `gfx/cast.ts`): escrita con `const` dentro del shader, Direct3D la copia entera en cada punto, y una tabla de dieciséis valores llegó a doblar el coste del fotograma. Dentro de una línea larga, comenta con `/* */`: un `//` deja fuera todo lo que venga detrás.
 
 **Añadir una escena de cámara.** `hero.rig.stage(unidad, segundos)`.
 

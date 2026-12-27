@@ -40,7 +40,7 @@ export class Hens {
   // rows of feathers, each with a darker rim, finer up the neck
   vec2 f=vec2(vQ.z*.8+vQ.y*.3,vQ.y-vQ.z*.42)*vec2(26.,31.)+(q.br-.5)*vec2(.9,1.5);float row=floor(f.y),x=fract(f.x+row*.5)-.5,y=fract(f.y)-x*x*2.6,rim=y>0.?smoothstep(0.,.42,y):.86,k=(1.-smoothstep(.35,.9,max(fwidth(f.x),fwidth(f.y))))*smoothstep(.36,.26,vQ.y);
   vec3 c=vC*(.55+.85*q.g)*mix(1.,mix(.7,1.08,rim)*(.84+.32*fract(sin(row*7.+floor(f.x+row*.5)*3.)*43.7)),k);n=normalize(n+(q.rgb-.5)*.55);outColor=vec4(applyFog(light(c,n,vP,.78,0.,mix(.55,1.,smoothstep(.0,.3,vQ.y)),.12,shadowAt(vP,n)),vP),1.);}` })));
-    m.frustumCulled = false; m.renderOrder = 6; m.visible = false; view.scene.add(m); view.cast(m, depthMaterial({ vert: VERT }));
+    m.frustumCulled = false; m.renderOrder = 6; m.visible = false; view.scene.add(m); view.cast(m, depthMaterial({ vert: VERT })); m.userData.told = true; view.movers.push((mark) => { if (m.visible) for (let i = 0; i < g.instanceCount; i++) { const A = this.at[0].array; mark(A[i * 4], A[i * 4 + 1] + 0.3, A[i * 4 + 2], 0.7); } });
   }
   /** `peck` 1 with the beak on the ground, `step` the phase of the legs, `amp` how fast it goes and `flap` how far the wings open. */
   put(x: number, y: number, z: number, size: number, yaw: number, peck: number, step: number, amp: number, flap: number, c: readonly number[]) { if (this.n >= FLOCK) return; const i = this.n++; this.at[0].setXYZW(i, x, y, z, size); this.at[1].setXYZW(i, yaw, peck, step, flap); this.at[2].setXYZW(i, c[0], c[1], c[2], amp); }

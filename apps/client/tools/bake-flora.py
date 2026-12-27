@@ -256,19 +256,25 @@ def berry(q, x, y):
 
 
 def heather():
+    """Low and thick: wiry stems that flower only near their ends, some of them spent and some still green."""
     q = Sheet()
-    for i in range(120):
-        k = i / 120
-        x, L, lean = S / 2 + rnd.normal(0, 150), S * rnd.uniform(0.5, 0.93), rnd.normal(0, 0.34)
-        n, bloom = 46, rnd.uniform(0.4, 0.62)
-        for j in range(n):
+    for i in range(230):
+        k, u = i / 230, rnd.uniform(-1, 1) * rnd.uniform(0.5, 1)
+        x, lean = S / 2 + u * S * 0.31, u * 0.2 + rnd.normal(0, 0.08)
+        L = S * (0.93 - 0.36 * u * u) * rnd.uniform(0.66, 1) * (0.88 + 0.12 * np.sin(u * 8 + 1)) * (1 - 0.3 * k)
+        mood, n, wave = rnd.random(), int(L / 15), rnd.uniform(0, TAU)
+        bloom = 2 if mood < 0.2 else rnd.uniform(0.48, 0.74)
+        hue, sat, lit = (22, 0.3, 0.27) if mood > 0.86 else (rnd.normal(317, 8), rnd.uniform(0.2, 0.34), rnd.uniform(0.33, 0.47))
+        path = [(x + lean * L * t ** 1.5 + np.sin(t * 5 + wave) * 7 * t, S + 4 - L * t) for t in np.linspace(0, 1, n)]
+        q.stem(path, 3.4, 1.4, 24, 0.24, 0.1 + 0.07 * k)
+        for j, (px, py) in enumerate(path):
             t = j / n
-            px, py = x + lean * L * t ** 1.6, S + 4 - L * t
             for s in (-1, 1):
-                if t < bloom:
-                    q.leaf(px, py, 15, 2.6, s * rnd.uniform(0.6, 1.1), 92, 0.3, 0.12 + 0.12 * k, 'lance', False)
+                if t < bloom or rnd.random() < 0.14:
+                    q.leaf(px, py, 17 - 6 * t, 3, s * rnd.uniform(0.45, 1), rnd.normal(86, 6), 0.27, 0.075 + 0.14 * k + 0.07 * t, 'lance', False)
                 else:
-                    q.dot(px + s * rnd.uniform(3, 9), py, rnd.uniform(5, 7.5), rnd.normal(316, 9), 0.2, (0.3 + 0.18 * k) * rnd.uniform(0.8, 1.2), 1.15)
+                    w = 1.15 - 0.75 * (t - bloom) / (1 - bloom)
+                    q.dot(px + s * rnd.uniform(3, 9) * w, py + rnd.uniform(-5, 5), rnd.uniform(4.5, 7) * w, hue + rnd.normal(0, 5), sat, lit * (0.62 + 0.52 * k) * rnd.uniform(0.76, 1.22), 1.2)
     return q.done()
 
 

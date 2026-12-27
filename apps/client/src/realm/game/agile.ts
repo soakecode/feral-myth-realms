@@ -1,8 +1,10 @@
 import { L } from '../gfx/bolts.js';
+import { P } from '../gfx/fx.js';
 import type { Game } from './game.js';
 import type { Hero } from './hero.js';
 import { angle, clamp, type Mob, type Unit } from './unit.js';
 import { len, len3 } from '../world/metric.js';
+import { AIR, STEP } from '../world/solids.js';
 
 const G = 19, SWIM = -1.18, SLIP = { x: 0, z: 0 };
 interface Grip { nx: number; nz: number; t: number; /** 1 when the wall is on the right. */ side: number }
@@ -86,13 +88,13 @@ export class Agile {
   // ---- motion -------------------------------------------------------------------------------------------------
   /** Horizontal travel, along walls and around whatever stands in the way. */
   private slip(dt: number) {
-    const g = this.g, h = this.h, mx = h.vx + h.kx, mz = h.vz + h.kz, p = SLIP; if (len(mx, mz) * dt < 1e-5) return; p.x = h.x; p.z = h.z; const hit = g.solids.walk(p, mx * dt, mz * dt, h.spec.r, h.y, h.tall);
+    const g = this.g, h = this.h, mx = h.vx + h.kx, mz = h.vz + h.kz, p = SLIP; if (len(mx, mz) * dt < 1e-5) return; p.x = h.x; p.z = h.z; const hit = g.solids.walk(p, mx * dt, mz * dt, h.girth, h.y, h.tall, h.grounded, h.grounded ? STEP : AIR);
     if (hit && !this.wall) { const rx = (p.x - h.x) / dt, rz = (p.z - h.z) / dt, k = Math.min(1, len(rx, rz) / Math.max(0.1, len(mx, mz))); if (k < 0.97) { h.vx = h.vx * 0.3 + rx * 0.7; h.vz = h.vz * 0.3 + rz * 0.7; } } h.x = p.x; h.z = p.z;
   }
   private head() { const h = this.h, r = this.g.solids.roof(h.x, h.z, h.y + 0.9); if (h.y + 1.86 > r) { h.y = Math.max(h.y - 0.5, r - 1.86); if (h.vy > 0) h.vy = 0; } }
   move(dt: number) {
-    const g = this.g, h = this.h, still = h.busy; this.spring(dt); if (this.reel(dt)) { h.kx *= Math.exp(-6 * dt); h.kz *= Math.exp(-6 * dt); return; }
-    const want = still ? 0 : len(h.wishX, h.wishZ), wx = still ? 0 : h.wishX, wz = still ? 0 : h.wishZ;
+    const g = this.g, h = this.h, still = h.busy; this.spring(dt); this.wake(dt); if (this.reel(dt)) { h.kx *= Math.exp(-6 * dt); h.kz *= Math.exp(-6 * dt); return; }
+    const up = still ? 0 : h.pull, wx = h.wishX * up, wz = h.wishZ * up, want = len(wx, wz), ox = h.x, oz = h.z;
     if (h.slide > 0 && h.grounded) { const k = Math.exp(-0.75 * dt), [ax, az] = g.beyond ? [0, 0] : g.ground.gradient(h.x, h.z); h.vx = h.vx * k - ax * 13 * dt; h.vz = h.vz * k - az * 13 * dt; if (want > 0.1) { const v = this.speed, a = Math.atan2(h.vx, h.vz), t = angle(Math.atan2(wx, wz) - a), b = a + clamp(t, -1.5 * dt, 1.5 * dt); h.vx = Math.sin(b) * v; h.vz = Math.cos(b) * v; } }
     else if (h.grounded || this.swimming) { const k = 1 - Math.exp(-(this.swimming ? 3 : h.hurry) * dt); h.vx += (wx - h.vx) * k; h.vz += (wz - h.vz) * k; }
     else if (!this.wall) { const v0 = this.speed, cap = Math.max(want, this.gliding ? 11.5 : 0, Math.min(v0, 19)); if (want > 0.1) { const acc = this.gliding ? 16 : 26; h.vx += (wx / want) * acc * dt; h.vz += (wz / want) * acc * dt; const v = this.speed; if (v > cap) { h.vx *= cap / v; h.vz *= cap / v; } } else { const k = Math.exp(-0.5 * dt); h.vx *= k; h.vz *= k; } }
@@ -100,13 +102,19 @@ export class Agile {
     // slopes too steep to climb, only with the feet on them
     if (h.grounded && !g.beyond && h.y - g.ground.y(h.x, h.z) < 0.3) { const [ax, az] = g.ground.gradient(h.x, h.z), s = len(ax, az); if (s > 0.95) { const up = (h.vx * ax + h.vz * az) / s; if (up > 0) { h.vx -= (ax / s) * up; h.vz -= (az / s) * up; } h.vx -= (ax / s) * (s - 0.95) * 26 * dt; h.vz -= (az / s) * (s - 0.95) * 26 * dt; } else if (s > 0.35 && h.slide <= 0) { const v = this.speed, up = v > 0.1 ? (h.vx * ax + h.vz * az) / (s * v) : 0; if (up > 0) { const q = 1 - Math.min(0.5, (s - 0.35) * up * 0.85) * Math.min(1, dt * 9); h.vx *= q; h.vz *= q; } } }
     const R = len(h.x, h.z); if (!g.beyond && R > 1440) { const k = (R - 1440) * 0.4; h.vx -= (h.x / R) * k * dt * 20; h.vz -= (h.z / R) * k * dt * 20; }
-    this.slip(dt); let f = g.solids.floor(h.x, h.z, h.y); const sea = !g.beyond && f < SWIM; if (sea) f = SWIM + Math.sin(g.time * 1.6) * 0.05;
-    if (h.grounded) { if (h.y - f > 0.6) { h.grounded = false; h.vy = 0; } else { h.y += (f - h.y) * Math.min(1, dt * 18); if (this.swimming && !sea) this.swimming = false; if (sea && !this.swimming) this.splash(2); } return; }
+    this.slip(dt); let f = g.solids.stand(h.x, h.z, h.girth, h.y, h.grounded ? STEP : AIR); const sea = !g.beyond && f < SWIM; if (sea) f = SWIM + Math.sin(g.time * 1.6) * 0.05;
+    if (h.grounded) { if (sea) { if (h.y - f > 0.6) { h.grounded = false; h.vy = 0; return; } h.y += (f - h.y) * Math.min(1, dt * 18); if (!this.swimming) this.splash(2); } else if (h.footing(dt, f, ox, oz)) this.swimming = false; else h.grounded = false; return; }
     if (this.wall) h.vy -= (this.wall.t < 0.5 ? 3.4 : 8) * dt; else if (this.gliding) h.vy = Math.max(h.vy - G * dt, -1.9 - Math.max(0, h.camPitch) * 5); else h.vy -= (h.vy < 0 ? G * 1.12 : G) * dt;
     h.y += h.vy * dt; if (h.vy > 0) this.head(); if (this.gliding) this.wings(dt);
-    if (h.y <= f) { h.y = f; const v = -h.vy; h.vy = 0; h.grounded = true; this.wall = null; this.gliding = false; this.jumps = 1 + this.extra.jumps; this.dashes = 1 + this.extra.dashes; this.climbed = false; if (sea) { this.splash(v); return; } this.dipV -= Math.min(4, v * 0.28); h.land(v); if (g.input.down('KeyC') && this.speed > 5.4) this.slide(); }
+    if (h.y <= f) { h.y = f; if (h.vy > 1.5) return; const v = -h.vy; h.vy = 0; h.grounded = true; this.wall = null; this.gliding = false; this.jumps = 1 + this.extra.jumps; this.dashes = 1 + this.extra.dashes; this.climbed = false; if (sea) { this.splash(v); return; } this.dipV -= Math.min(4, v * 0.28); h.land(v); if (g.input.down('KeyC') && this.speed > 5.4) this.slide(); }
   }
-  private splash(v: number) { const h = this.h, g = this.g; this.swimming = true; h.slide = 0; h.crouching = false; g.audio.at('splash', h.x, 0, h.z, clamp(v / 9, 0.3, 1)); g.fx.emit(0, h.x, 0.1, h.z, { n: 14, v: 1 + v * 0.25, up: 1 + v * 0.3, s: 0.2, gs: 0.3, life: 0.7, g: 8, c: [0.75, 0.85, 0.9], a: 0.6, r: 0.4 }); }
+  private splash(v: number) { const h = this.h, g = this.g; this.swimming = true; h.slide = 0; h.crouching = false; g.audio.at('splash', h.x, 0, h.z, clamp(v / 9, 0.3, 1)); g.fx.splash(h.x, h.z, v); }
+  /** The water that whoever swims pushes aside, stroke after stroke. */
+  private wake(dt: number) {
+    const h = this.h, v = this.speed; if (!this.swimming || (this.strokeT -= dt * (0.7 + v * 0.55)) > 0) return; this.strokeT = 0.75; const s = Math.sin(h.yaw), c = Math.cos(h.yaw), q = (this.strokeSide = -this.strokeSide), f = this.g.fx;
+    f.ripple(h.x + s * 0.3 + c * q * 0.3, h.z + c * 0.3 - s * q * 0.3, 0.16 + Math.min(0.5, v * 0.13)); if (v > 1.4) f.emit(P.drop, h.x + s * 0.75 + c * q * 0.42, 0.05, h.z + c * 0.75 - s * q * 0.42, { n: 5, v: 0.8, up: 1.3, s: 0.008, life: 0.45, g: 9.8, c: [0.8, 0.88, 0.93], a: 0.8, r: 0.12 });
+  }
+  private strokeT = 0; private strokeSide = 1;
   private spring(dt: number) { const t = Math.min(dt, 0.03); this.dipV += (-this.dip * 170 - this.dipV * 19) * t; this.dip += this.dipV * t; const w = this.wall ? this.wall.side * 0.2 : this.h.slide > 0 ? 0.05 : -this.g.input.axis()[0] * Math.min(1, this.speed / 7) * 0.014; this.tilt += (w - this.tilt) * Math.min(1, dt * 9); }
   /** Feathers of light spread from the shoulders. */
   private wings(dt: number) {

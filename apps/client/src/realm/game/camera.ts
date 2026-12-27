@@ -3,6 +3,7 @@ import type { Game } from './game.js';
 import { GUNS } from './guns.js';
 import type { Hero } from './hero.js';
 import { damp, ease, Spring, trail, waver } from './motion.js';
+import { corner, free, GRIP, perch, room } from './lens.js';
 import { angle, clamp, type Unit } from './unit.js';
 import { U } from '../gfx/glsl.js';
 import { len, len3 } from '../world/metric.js';
@@ -15,10 +16,10 @@ type Framing = Eye | 'scene';
 class Shot { x = 0; y = 0; z = 0; yaw = 0; pitch = 0; fov = 62; }
 
 /** Nearest thing the lens shows, seen from outside and from within the head, and the air it keeps around it. */
-const NEAR = 0.2, CLOSE = 0.045, BODY = 0.24;
+const NEAR = 0.1, CLOSE = 0.045;
 /** Seconds a change of view takes. */
 const SPAN = { shoulder: 0.42, around: 0.72, scope: 0.12, scene: 0.5 };
-const EYE = 1.66, GRIP = 0.3;
+const EYE = 1.66;
 
 /**
  * The one camera of the game. Each view only says where it would like to be; the rig blends between them,
@@ -50,6 +51,7 @@ export class Rig {
   private boom = 3.2; private side = 0.5; private low = 0; private bob = 0; private lean = 0; private turned = 0; private clock = 0;
   private readonly nod = new Spring(170, 17); private readonly sway = new Spring(170, 17);
   private readonly seat = new T.Vector3(); private seated = false; private flank = 1; private scan = 0; private unseen = 0;
+  /** What walls push the lens by: at once when they come near, little by little when they let go. */ private readonly shove = { x: 0, y: 0, z: 0 }; private readonly glass = { x: 0, y: 0, z: 0 };
   private star: Unit | null = null; private on = false; private t = 0; private end = 0; private wait = 0; private bearing = 0;
 
   constructor(private readonly g: Game, private readonly h: Hero) {}
@@ -149,11 +151,12 @@ export class Rig {
     const h = this.h, g = this.g, S = g.solids, s = this.to, yaw = h.camYaw, pitch = h.camPitch - this.kick * 0.03, cp = Math.cos(pitch), fx = Math.sin(yaw) * cp, fy = -Math.sin(pitch), fz = Math.cos(yaw) * cp, rx = -Math.cos(yaw), rz = Math.sin(yaw), gun = !!h.arms.cur, v = len(h.vx, h.vz);
     const far = h.riding ? 5.4 : h.dead ? 5 : (h.room && !h.room.open ? (h.room.area > 90 ? 2.9 : 2.35) : 3.25) - h.aiming * (gun ? 1.2 : 1.55) + (h.whirl > 0 || h.ult > 0 ? 0.9 : 0) + Math.min(0.5, v * 0.05), eye = this.py + this.tall, want = h.riding ? 0.2 : 0.52 + h.aiming * (gun ? 0.1 : 0.12);
     // over the shoulder, unless something stands beside the hero
-    const room = S.ray(this.px, eye, this.pz, rx, 0, rz, want + 0.4, false) - 0.4; this.side += (Math.max(-0.1, room) - this.side) * damp(room < this.side ? 40 : 6, real);
-    const ox = this.px + rx * this.side, oz = this.pz + rz * this.side, oy = eye + (h.riding ? 1.1 : 0.06), hard = Math.max(0.05, S.ray(ox, oy, oz, -fx, -fy, -fz, far + GRIP, true, BODY) - GRIP);
+    const wide = Math.max(-0.1, S.ray(this.px, eye, this.pz, rx, 0, rz, want + 0.36, false) - 0.36), aim = h.riding ? wide : perch(S, this.px, eye + 0.06, this.pz, -fx, -fy, -fz, rx, rz, wide, far, h.vx * 0.22, h.vz * 0.22);
+    this.side += (aim - this.side) * damp(wide < this.side ? 40 : aim < this.side ? 14 : 5, real);
+    const ox = this.px + rx * this.side, oz = this.pz + rz * this.side, oy = eye + (h.riding ? 1.1 : 0.06), hard = room(S, ox, oy, oz, -fx, -fy, -fz, far);
     // a feeler to each side starts drawing the lens in before a corner hides the hero
     let soft = far; for (let i = -1; i < 2; i += 2) { const c = 0.949, n = 0.314 * i; soft = Math.min(soft, S.ray(ox, oy, oz, -(fx * c + fz * n), -fy, -(fz * c - fx * n), far, false) * 1.12); }
-    const goal = Math.min(hard, far * 0.25 + soft * 0.75); this.boom += (goal - this.boom) * damp(goal < this.boom ? 9 : 4.5, real); if (this.boom > hard) this.boom = hard;
+    const goal = Math.min(hard, far * 0.25 + soft * 0.75); this.boom += (goal - this.boom) * damp(goal < this.boom ? 9 : 4.5, real); if (this.boom > hard) this.boom += (hard - this.boom) * damp(26, real); // what really stands in between is for `keep`
     // with no room behind, the lens goes to the one place that is surely free: the hero's own head
     const tight = this.side * (1 - Math.min(1, this.boom / 0.95)); s.x = ox - rx * tight - fx * this.boom; s.z = oz - rz * tight - fz * this.boom; s.y = Math.max(oy - fy * this.boom, g.beyond ? -1e9 : g.ground.y(s.x, s.z) + 0.25); s.yaw = yaw; s.pitch = pitch; s.fov = this.fov;
   }
@@ -231,9 +234,17 @@ export class Rig {
     const h = this.h, A = h.agile, o = this.out, q = this.g.settings.shake, first = next === 'first', own = next === 'first' || next === 'third', w = this.wound * this.wound * q, t = this.clock * 19, rx = -Math.cos(o.yaw), rz = Math.sin(o.yaw); let pitch = -o.pitch + this.nod.x, yaw = o.yaw + Math.PI, roll = this.sway.x, x = o.x, y = o.y, z = o.z;
     if (w > 1e-4) { const j = waver(t, 4) * 0.09 * w; yaw += waver(t, 1) * 0.105 * w; pitch += waver(t * 1.13, 2) * 0.105 * w; roll += waver(t * 0.87, 3) * 0.08 * w; x += rx * j; z += rz * j; y += waver(t * 1.07, 5) * 0.09 * w; }
     if (own) { y += A.dip * (first ? 1 : 0.6) * q; roll += h.riding ? (h.mount?.bank ?? 0) * 0.25 : (A.tilt + (first ? this.lean : 0)) * q * (first ? 1 : 0.45); if (first && h.grounded) roll += Math.sin(this.bob) * Math.min(1, len(h.vx, h.vz) / 5) * 0.0035 * q; }
-    C.position.set(x, y, z); C.rotation.set(pitch, yaw, roll, 'YXZ'); C.fov = clamp(o.fov + (own ? this.zoom.x * Math.min(1, q) : 0), 8, 110);
+    C.fov = clamp(o.fov + (own ? this.zoom.x * Math.min(1, q) : 0), 8, 110); if (!h.riding || !first) { const L = this.keep(x, y, z, next, corner(first ? CLOSE + 0.02 : NEAR, C.fov, C.aspect) + (first ? 0.03 : 0.035), real); x = L.x; y = L.y; z = L.z; }
+    C.position.set(x, y, z); C.rotation.set(pitch, yaw, roll, 'YXZ');
     this.heading = o.yaw; this.gap = len3(x - h.x, y - this.py - this.tall, z - h.z); this.inside = first && this.k > 0.86; this.hands = this.inside ? Math.min(1, this.hands + real * 4.5) : 0;
     const face = Math.cos(o.yaw - h.camYaw); if (face < -0.25) this.mirror = -1; else if (face > 0.25) this.mirror = 1; if (own) this.mirror = 1;
+  }
+
+  /** Last word on where the lens goes, once everything that shakes it has been added. */
+  private keep(x: number, y: number, z: number, next: Framing, r: number, real: number) {
+    const S = this.g.solids, L = this.glass, d = this.shove, w = next === 'scene' && this.on ? this.star! : null, hx = w ? w.x : this.px, hy = w ? w.y + w.tall * 0.75 : this.py + Math.min(this.tall, 1.6), hz = w ? w.z : this.pz; L.x = x; L.y = y; L.z = z; free(S, L, hx, hy, hz, r);
+    const ax = L.x - x, ay = L.y - y, az = L.z - z; if (this.leapt || len3(ax, ay, az) >= len3(d.x, d.y, d.z) - 1e-4) { d.x = ax; d.y = ay; d.z = az; return L; }
+    const k = Math.exp(-11 * real); d.x = ax + (d.x - ax) * k; d.y = ay + (d.y - ay) * k; d.z = az + (d.z - az) * k; L.x = x + d.x; L.y = y + d.y; L.z = z + d.z; free(S, L, hx, hy, hz, r); return L;
   }
 
   /** The lens focuses by itself: on the reticle in play, on whoever matters when the view stands outside. */

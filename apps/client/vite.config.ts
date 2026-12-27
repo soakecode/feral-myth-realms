@@ -47,6 +47,12 @@ export default defineConfig({
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         runtimeCaching: [
           {
+            // What people say is brought as they say it; its name changes with it.
+            urlPattern: /\/realm\/voces\//,
+            handler: 'CacheFirst',
+            options: { cacheName: 'voces', expiration: { maxEntries: 220, purgeOnQuotaError: true } },
+          },
+          {
             urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
             handler: 'CacheFirst',
             options: {

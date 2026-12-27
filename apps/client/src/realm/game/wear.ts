@@ -13,4 +13,4 @@ export const WEAR: Outfit[] = [
 /** Everyone in the ranks has a face of their own under the same hat. */ export const faced = (parts: readonly string[]) => parts.map((p) => (p === '@guard' ? `@guard${1 + Math.floor(Math.random() * 5)}` : p));
 /** Faces with a woman's voice. */ export const WOMEN = new Set(['@folk2', '@folk3', '@folk7', '@folk9', '@folk10']);
 /** Children only run about: nobody sends them to work. */
-export const KIDS: Outfit[] = [o('child', 'tunic~', 11, WELD, 0.72), o('child', 'dress~', 12, MADDER, 0.69), o('child', 'tunic~', 11, WOAD, 0.78), o('child', 'dress~', 12, MOSS, 0.74)];
+export const KIDS: Outfit[] = [o('child', 'tunic^', 11, WELD, 0.72), o('child', 'tunic^', 12, MADDER, 0.69), o('child', 'tunic^', 11, WOAD, 0.78), o('child', 'robe^', 12, MOSS, 0.74)];

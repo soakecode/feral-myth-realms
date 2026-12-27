@@ -66,7 +66,7 @@ export class Crew {
     const flat = (x: number, q: number) => { const y = G.y(x, q); if (y < 0.6 || S.blocked(x, q, 2.6, y, 2) || z.spots.plots.some((p) => len(p[0] - x, p[1] - q) < 9) || G.road(x, q) > 0.6) return false; for (let k = 0; k < 6; k++) { const a = k * 1.047, u = x + Math.sin(a) * 3.4, v = q + Math.cos(a) * 3.4; if (!g.nav.open(u, v) || Math.abs(G.y(u, v) - y) > 0.8) return false; } return true; };
     for (const k of [0.62, 0.74, 0.5, 0.86, 0.38]) for (let i = 0; i < 22; i++) {
       const a = base + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 0.29, x = z.p.x + Math.sin(a) * z.p.r * k, q = z.p.z + Math.cos(a) * z.p.r * k; if (!flat(x, q)) continue;
-      const n = g.war.zones.indexOf(z), b = new Builder(S, x, G.y(x, q), q, a, 2000 + n, n + 31), up = (u: number, v: number) => b.ground(u, v); b.in(-1.9, up(-1.9, -0.6), -0.6, 1.57, () => woodpile(b, 3, 2.4, 0.2)); b.in(1.9, up(1.9, -1.1), -1.1, 0.35, () => cart(b)); crate(b, -0.2, -1.9, 0.75); crate(b, 0.7, -2.2, 0.6); crate(b, 0.1, -2, 0.5, up(0, -2) + 0.76); barrel(b, -1.1, -2.1);
+      const n = g.war.zones.indexOf(z), b = new Builder(S, x, G.y(x, q), q, a, 2000 + n, n + 31), up = (u: number, v: number) => b.ground(u, v); b.firm = true; b.in(-1.9, up(-1.9, -0.6), -0.6, 1.57, () => woodpile(b, 3, 2.4, 0.2)); b.in(1.9, up(1.9, -1.1), -1.1, 0.35, () => cart(b)); crate(b, -0.2, -1.9, 0.75); crate(b, 0.7, -2.2, 0.6); crate(b, 0.1, -2, 0.5, up(0, -2) + 0.76); barrel(b, -1.1, -2.1);
       for (let j = 0; j < 7; j++) { const c = j * 0.9, r = 0.2 + b.r() * 0.45; b.box(-0.4 + Math.sin(c) * r, up(0, 0.1) - 0.05, -0.5 + Math.cos(c) * r, 0.24 + b.r() * 0.14, 0.2 + b.r() * 0.12, 0.26, M.rock, { rot: c, t: j % 3 ? [1.05, 0.8, 0.66] : [2, 1.3, 0.4] }); }
       b.box(2.9, up(2.9, 0.6) - 0.5, 0.6, 0.12, 4.1, 0.12, M.wood); b.flag(3.3, up(2.9, 0.6) + 3.4, 0.6, 0.8, 1.1); b.mesh(g.engine.view, z.col); g.nav.refresh(x, q, 7); this.depots.push({ zone: z, x: x + Math.sin(a) * 1.7, z: q + Math.cos(a) * 1.7 }); return;
     }
@@ -131,7 +131,7 @@ export class Crew {
     }
     m.wishX = m.wishZ = 0; m.face = m.yawTo(o.at); if (m.distTo(o) > 2.6) { o.state = 'go'; o.t = 0; return; }
     if ((o.beat -= dt) > 0) return; o.beat = BEAT * (hand ? 1 : SOLDIER) * (0.92 + Math.random() * 0.16);
-    if (o.blows >= BLOWS) { o.load = LOAD[o.res]; o.state = 'carry'; o.t = 0; o.to = this.near(m.x, m.z); o.due = o.to ? spare(m.distTo(o.to)) : 60; m.path = null; this.wear(m, o); return; } o.blows++; m.fig!.action(CHOP, 1.2, true); g.after(g.impact(CHOP) / 1.2, () => { if (m.alive && m.order === o) this.chips(o.at, m, m.dist, 0.8); });
+    if (o.blows >= BLOWS) { o.load = LOAD[o.res]; o.state = 'carry'; o.t = 0; o.to = this.near(m.x, m.z); o.due = o.to ? spare(m.distTo(o.to)) : 60; m.path = null; this.wear(m, o); return; } o.blows++; m.fig!.action(CHOP, 1.2, true); g.after(g.arc(CHOP, m.fig!.parts).hit / 1.2, () => { if (m.alive && m.order === o) this.chips(o.at, m, m.dist, 0.8); });
   }
   /** Caught between crates or rocks: steps out to the nearest open ground. */
   private free(m: Mob, o: Gather, dt: number) {

@@ -36,7 +36,7 @@ npx wrangler pages deployment list --project-name feral-myth-realms
 ## Caché
 
 - **`404.html` debe existir.** Sin esa página, Cloudflare responde a cualquier archivo ausente con la portada y un código 200. Durante los segundos en que se propaga una versión, un navegador podría recibir HTML en lugar del código del juego.
-- **Los archivos se sirven con `max-age=0, must-revalidate`,** el valor por defecto. Con una caché larga, un archivo equivocado se quedaría en el navegador del visitante. Las visitas siguientes ya son instantáneas gracias al *service worker*.
+- **Los archivos se sirven con `max-age=0, must-revalidate`,** el valor por defecto. Con una caché larga, un archivo equivocado se quedaría en el navegador del visitante. Las visitas siguientes no descargan nada, gracias al *service worker*.
 - **La portada reintenta** hasta cuatro veces si el código no llega y, si sigue fallando, muestra un aviso.
 
 ## Servidor del juego anterior

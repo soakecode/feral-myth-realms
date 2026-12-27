@@ -1,6 +1,7 @@
 import { M, type Builder } from '../gfx/build.js';
 import { HOMES, LINKS, PLACES, WORN, type Home, type PlaceKind } from './layout.js';
-import { anchor, barrow, bench, boards, butt, casks, chopping, coil, coop, crate, creels, drying, garden, graves, heap, hives, nets, rack, rick, ruined, sack, scarecrow, signpost, trestle, trestles, trough, washing, wattle } from './props.js';
+import { garden, hives, ruined, wattle } from './garden.js';
+import { anchor, barrow, bench, boards, butt, casks, chopping, coil, coop, crate, creels, drying, graves, heap, nets, rack, rick, sack, scarecrow, signpost, trestle, trestles, trough, washing } from './props.js';
 import type { Spots } from './sites.js';
 
 /** Everything around the houses that says someone lives here. */
@@ -16,7 +17,7 @@ class Yard {
   /** Whether a `w` × `d` patch around the frame is free. */
   private free(w: number, d: number, worn: number, slope: number) {
     const b = this.b, S = b.solids, o = b.here(); if (!S) return false; const G = S.ground, nx = Math.max(1, Math.ceil(w / 0.7)), nz = Math.max(1, Math.ceil(d / 0.7)), R = Math.hypot(w, d) / 2; for (const [x, z, r] of this.keep) { const u = x - o.x, v = z - o.z, a = Math.abs(u * o.c - v * o.s) - w / 2, e = Math.abs(u * o.s + v * o.c) - d / 2; if (Math.hypot(Math.max(0, a), Math.max(0, e)) < r) return false; }
-    let lo = 1e9, hi = -1e9; for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) { const p = b.w([(i / nx - 0.5) * w, 0, (j / nz - 0.5) * d]), y = G.y(p[0], p[2]); lo = Math.min(lo, y); hi = Math.max(hi, y); if (y < 0.7 || G.worn(p[0], p[2]) > worn || S.blocked(p[0], p[2], 0.32, y + 0.25, 1.9)) return false; } return hi - lo < slope * Math.max(1.2, R);
+    let lo = 1e9, hi = -1e9; for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) { const p = b.w([(i / nx - 0.5) * w, 0, (j / nz - 0.5) * d]), y = G.y(p[0], p[2]); lo = Math.min(lo, y); hi = Math.max(hi, y); if (y < 0.7 || G.worn(p[0], p[2]) > worn || S.blocked(p[0], p[2], 0.32, y + 0.25, 1.9) || S.plots.blocked(p[0], p[2], 0.01, 0, 1)) return false; } return hi - lo < slope * Math.max(1.2, R);
   }
   put(name: string, x: number, z: number, yaw: number, w: number, d: number, draw: Draw, worn = 0.42, slope = 0.28): boolean { let ok = false; const b = this.b; b.in(x, b.ground(x, z), z, yaw, () => { if ((ok = this.free(w, d, worn, slope))) draw(); }); if (!ok) this.left.push(name); return ok; }
   /** Beside a house: `x` and `z` from its middle, in its own directions. Tries again a little farther along when something is in the way. */
@@ -67,5 +68,5 @@ const DRESS: Partial<Record<PlaceKind, (b: Builder, Y: Yard) => void>> = {
   mine(b, Y) { for (let k = 0; k < 4; k++) Y.about('mineral', 6, 28, 2.6, 2.6, () => heap(b, 0.8 + b.r() * 0.4, M.rock, [1.05, 0.55, 0.36], 12), 1); Y.about('carbón', 8, 28, 2.4, 2.4, () => heap(b, 0.9, M.rock, 0.16, 12), 1); for (let k = 0; k < 2; k++) Y.about('puntales', 8, 28, 1.8, 3.8, () => boards(b, 3, 3 + k), 1); for (let k = 0; k < 2; k++) Y.about('carretilla', 5, 24, 1.1, 2.4, () => barrow(b, false), 1); Y.about('abrevadero', 8, 30, 2.2, 0.9, () => trough(b, 2, false), 1); Y.about('tendedero', 12, 34, 4.4, 1.6, () => washing(b, 3.8), 1); Y.about('mesa', 8, 28, 2.6, 2.2, () => trestle(b, 2.2, 3), 1); Y.about('poste', 26, 42, 0.8, 0.8, () => signpost(b, ways('mine')), 1); },
   castle(b, Y) { soldiers(b, Y, 12, 44, 5); for (let k = 0; k < 2; k++) Y.about('almiar', 24, 52, 3.2, 3.2, () => rick(b, 1.3), 0.45); for (let k = 0; k < 3; k++) Y.about('sacos', 12, 46, 1.5, 1.2, () => { crate(b, -0.4, 0, 0.6); sack(b, 0.3, b.ground(0.3, 0), 0); sack(b, 0.1, b.ground(0.1, 0.5), 0.46, 0.9); }, 0.9); Y.about('huerto del castillo', 26, 54, 5.6, 4.8, () => garden(b, 5.4, 4.6, 0), 0.4); Y.about('tablas', 20, 50, 1.8, 3.8, () => boards(b, 3.2, 5), 0.7); },
 };
-/** Leaves a place as its people keep it. Returns what found no room. */
-export function dress(b: Builder, kind: PlaceKind, s: Spots): string[] { const f = DRESS[kind]; if (!f) return []; const Y = new Yard(b, kind, s, kind === 'landing' ? [[8, 1, 3], [4, 15, 7], [0, -14, 2]] : []); f(b, Y); return Y.left; }
+/** Leaves a place as its people keep it, with the way in and the rails clear. Returns what found no room. */
+export function dress(b: Builder, kind: PlaceKind, s: Spots): string[] { const f = DRESS[kind]; if (!f) return []; const Y = new Yard(b, kind, s, kind === 'landing' ? [[8, 1, 3], [4, 15, 7], [0, -14, 2]] : kind === 'mine' ? Array.from({ length: 16 }, (_, k): [number, number, number] => [0, -25 + k * 1.9, 1.3]) : []); b.as(true, () => f(b, Y)); return Y.left; }

@@ -19,6 +19,7 @@
     "lint": "eslint .",
     "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\"",
     "smoke": "node apps/client/tools/smoke.mjs",
+    "portada": "node apps/client/tools/portada.mjs",
     "deploy": "npm run build:client && npx wrangler pages deploy apps/client/dist --project-name feral-myth-realms --branch feral-myth-realms",
     "typecheck": "tsc -b apps/client/tsconfig.json apps/server/tsconfig.json packages/shared/tsconfig.json"
   },

@@ -42,9 +42,9 @@ void main(){
     if(g<.6)return;
     if(fire>.5){ // they hang low, over meadows and under the trees, and blink on their own time
       if(aR.x>.5)return;
-      p.y=g+.35+aR.y*2.1+w.y*.3;d=distance(p,cameraPosition);k=smoothstep(H,H*.55,d)*smoothstep(.5,1.4,d);
+      p.y=g+.35+aR.y*2.1+w.y*.3;d=distance(p,cameraPosition);k=smoothstep(H,H*.55,d)*smoothstep(1.,2.6,d);
       vec4 sp=textureLod(uSplat,worldUV(p.xz),0.);k*=1.-smoothstep(.2,.5,sp.r);
-      size=.013;c=vec3(1.15,1.9,.35)*pow(max(0.,sin(uTime*(.7+aR.z*.6)+a)),4.)*2.4;
+      size=.013;c=vec3(1.15,1.9,.35)*pow(max(0.,sin(uTime*(.7+aR.z*.6)+a)),4.)*3.4;vG.r=-1.;
     }else{
       if(p.y<g+.05)return;
       size=.0035+.0055*aR.x*aR.x;vec3 v=(p-cameraPosition)/d;float m=dot(v,uSunDir),q=1.49-1.4*m;
@@ -58,7 +58,7 @@ void main(){
       // the sunlit part is looked up here, once per speck in practice: each covers a handful of pixels
       frag: /* glsl */ `in vec2 vQ;flat in vec3 vC,vG,vP;
 void main(){
-  float d=dot(vQ,vQ);if(d>1.)discard;float a=1.-d;vec3 c=vC;
+  float d=dot(vQ,vQ);if(d>1.)discard;float a=1.-d;vec3 c=vC;if(vG.r<0.){float e=a*a*a;outColor=vec4(c*(e*e*e*1.3+.035*a*a),0.);return;}
   if(vG.r>0.){float s=farSun(vP)*cloudShade(vP.xz);if(uShadowOn>.5)s*=textureLod(uShadow0,(uShadowM0*vec4(vP,1.)).xyz,0.);c+=vG*s;}
   outColor=vec4(c*a*a,0.);
 }`,

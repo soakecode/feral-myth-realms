@@ -1,5 +1,5 @@
-// Helmets, weapons and beasts, described as distance fields. The bodies that wear them are in bodies.mjs.
-import { Model, cap, ell, box, band, drape, disp, worn, furry, cut, shell, noise, fbm, smooth, clamp, mix } from './sdf.mjs';
+// Helmets, weapons and whatever is no person, described as distance fields. The people who wear them come from people/people.py.
+import { Model, cap, ell, box, band, disp, worn, furry, cut, shell, noise, fbm, smooth, clamp, mix } from './sdf.mjs';
 
 export const MAT = { cloth: 0, leather: 1, metal: 2, fur: 3, skin: 4, wood: 5, mail: 6, stone: 7, glow: 8 };
 const { cloth, leather, metal, fur, skin, wood, mail, stone, glow } = MAT;
@@ -48,9 +48,18 @@ export function wizardHat() {
   return m;
 }
 
+/** Height of the shoulders under whatever lies on them. */
+const LIE = (x, z) => 1.556 + 0.004 * smooth(0.11, 0.17, Math.abs(x)) - (z > 0 ? 3.1 * z ** 1.6 : 3.8 * z * z);
+/** What hangs from a helmet: close round the throat, it spreads over the shoulders in soft pleats and ends there. `ride` in the bake makes it go with the clothes under it. */
+const mantle = (throat, wide, deep, t, fold, up, torn = 0) => ({ f: (x, y, z) => {
+  const w = z + 0.01, r = Math.hypot(x, w), a = Math.atan2(x, w), slope = z > 0 ? 4.96 * z ** 0.6 : -7.6 * z, pleat = fold * Math.sin(a * 8 + 0.9 * Math.sin(a * 3 + 1) + 0.5) * smooth(throat * 1.02, throat * 1.5, r), slack = 0.4 * fold * Math.sin(y * 74 + Math.sin(a * 2) * 2.4) * smooth(1.67, 1.61, y);
+  const neck = r - throat * (1 + 0.05 * Math.cos(2 * a)) - 0.02 * smooth(1.7, 1.56, y) - slack, lie = (y - LIE(x, z) - 0.01 - pleat) / Math.sqrt(1 + slope * slope), k = 0.07, h = Math.max(0, k - Math.abs(neck - lie)) / k, d = Math.min(neck, lie) - (h * h * k) / 4;
+  return Math.max(Math.abs(d) - t, (Math.hypot(x / wide, w / (z > 0 ? deep : deep * 1.08)) - 1 - torn * Math.sin(a * 13)) * 0.14, y - up) * 0.8;
+}, c: [0, 1.6, 0], R: 0.3 });
+
 export function kettleHat() {
   const m = new Model();
-  m.add({ mat: mail, bone: 'head', col: [0.22, 0.22, 0.23], skin: (x, y) => { const k = smooth(1.62, 1.5, y) * 0.85; return { head: 1 - k, chest: k }; } }, cut(shell(cap([0, 1.72, -0.006], [0, 1.5, -0.012], 0.108, 0.131), 0.007), (x, y, z) => Math.max(y - 1.78, 1.475 - y, -(Math.hypot(x / 0.066, (y - 1.68) / 0.088, (z - 0.1) / 0.09) - 1) * 0.05)));
+  m.add({ mat: mail, bone: 'head', col: [0.22, 0.22, 0.23] }, cut(mantle(0.104, 0.185, 0.142, 0.0042, 0.0055, 1.765), (x, y, z) => -(Math.hypot(x / 0.064, (y - 1.685) / 0.083, (z - 0.1) / 0.09) - 1) * 0.05));
   m.add({ mat: metal, bone: 'head', k: 0.015, col: [0.34, 0.345, 0.36] }, cut(ell([0, 1.752, -0.006], [0.112, 0.118, 0.124]), (x, y) => 1.752 - y), { f: (x, y, z) => { const r = Math.hypot(x, z + 0.006); return Math.max(Math.abs(y - 1.757 + (r - 0.1) * 0.42) - 0.005, r - 0.182, 0.09 - r) * 0.85; }, c: [0, 1.74, 0], R: 0.21 });
   m.add({ mat: metal, bone: 'head', col: [0.4, 0.4, 0.42] }, cap([0, 1.77, 0.12], [0, 1.872, 0], 0.008), cap([0, 1.872, 0], [0, 1.77, -0.13], 0.008));
   return m;
@@ -61,8 +70,8 @@ export function skullMask() {
   const holes = (x, y, z) => -Math.min(Math.hypot((Math.abs(x) - 0.034) / 1.15, y - 1.703 + Math.abs(x) * 0.12) - 0.0185, Math.max(Math.hypot(x * 1.6, (y - 1.66) * 0.75) - 0.012, 0.05 - z), Math.max(Math.abs(y - 1.608) - 0.004, Math.abs(x) - 0.035));
   m.add({ mat: stone, bone: 'head', k: 0.018, col: (x, y, z) => { const n = 0.75 + 0.35 * fbm(x * 25, y * 25, z * 25); return bone.map((c) => c * n); } }, cut(ell([0, 1.735, 0.012], [0.086, 0.086, 0.106]), (x, y, z) => Math.max(holes(x, y, z), 0.012 - z)), cut(ell([0, 1.645, 0.045], [0.055, 0.058, 0.066]), (x, y, z) => Math.max(holes(x, y, z), 0.03 - z)), { ...cut(ell([0.052, 1.673, 0.062], [0.027, 0.019, 0.03]), holes), ...M });
   for (let i = -3; i <= 3; i++) m.add({ mat: stone, bone: 'head', col: [0.55, 0.49, 0.37] }, box([i * 0.0105, 1.612, 0.105 - Math.abs(i) * 0.0036], [0.0042, 0.0125, 0.005], 0.003));
-  m.add({ mat: cloth, tint: 1, bone: 'head', k: 0.03, col: (x, y, z) => { const n = 0.8 + 0.35 * noise(x * 25, y * 25, z * 25); return [0.35 * n, 0.32 * n, 0.3 * n]; }, skin: (x, y) => { const k = smooth(1.62, 1.5, y) * 0.8; return { head: 1 - k, chest: k }; } },
-    cut(disp(ell([0, 1.728, -0.03], [0.125, 0.152, 0.14], [0.12, 0, 0]), 0.006, (x, y, z) => Math.sin(y * 60 + z * 40)), (x, y, z) => -(Math.hypot(x / 0.092, (y - 1.69) / 0.118, (z - 0.12) / 0.15) - 1) * 0.08), cut(cap([0, 1.6, -0.03], [0, 1.5, -0.025], 0.125, 0.165), (x, y, z) => Math.max(1.46 - y, -(Math.hypot(x / 0.075, (y - 1.64) / 0.09, (z - 0.13) / 0.12) - 1) * 0.06)));
+  m.add({ mat: cloth, tint: 1, bone: 'head', k: 0.03, col: (x, y, z) => { const n = 0.8 + 0.35 * noise(x * 25, y * 25, z * 25); return [0.35 * n, 0.32 * n, 0.3 * n]; } },
+    cut(disp(ell([0, 1.728, -0.03], [0.125, 0.152, 0.14], [0.12, 0, 0]), 0.006, (x, y, z) => Math.sin(y * 60 + z * 40)), (x, y, z) => -(Math.hypot(x / 0.092, (y - 1.69) / 0.118, (z - 0.12) / 0.15) - 1) * 0.08), cut(mantle(0.112, 0.195, 0.15, 0.0062, 0.0085, 1.72, 0.02), (x, y, z) => -(Math.hypot(x / 0.078, (y - 1.665) / 0.088, (z - 0.13) / 0.12) - 1) * 0.06));
   m.add({ mat: stone, bone: 'head', col: (x, y, z) => { const n = 0.6 + 0.5 * smooth(1.8, 2.0, y); return [0.36 * n, 0.3 * n, 0.22 * n]; }, k: 0.01 }, { ...cap([0.068, 1.82, 0.03], [0.135, 1.9, 0.025], 0.02, 0.015), ...M }, { ...cap([0.135, 1.9, 0.025], [0.15, 2.0, 0.055], 0.015, 0.004), ...M });
   return m;
 }
@@ -151,10 +160,11 @@ export function sack() {
 const crease = (x, y, z) => { const v = noise(x, y, z), n = 1 - Math.sqrt(v * v + 0.014); return n * n * n - 0.3; };
 export const spear = () => weapon(-1, (m) => { shaft(m, -0.8, 1.15, 0.0145); m.add({ mat: metal, col: STEEL.map((c) => c * 0.85) }, { f: (x, y, z) => { const w = 0.033 * Math.min(smooth(1.13, 1.2, y) * 1, clamp((1.42 - y) / 0.2, 0, 1)); return Math.max(Math.abs(x) * 0.3 + Math.abs(z) - w * 0.3 - 0.001, 1.13 - y, y - 1.42) * 0.85; }, c: [0, 1.27, 0], R: 0.17 }, cap([0, 1.08, 0], [0, 1.17, 0], 0.02, 0.012)); m.add({ mat: cloth, tint: 1, col: [0.6, 0.56, 0.5] }, disp(cap([0, 1.03, 0], [0, 1.07, 0], 0.024), 0.004, (x, y, z) => Math.sin(y * 300))); });
 export const staff = () => weapon(-1, (m) => {
-  const root = (t) => [Math.sin(t * 9) * 0.008, t, Math.cos(t * 7) * 0.008], rune = (u, v, w) => { const t = (v - 0.36) / 0.03, i = Math.floor(t), a = t - i - 0.5, s = Math.atan2(u, w) * 0.0165, b = s / 0.03; if (i < 0 || i > 9 || Math.abs(b) > 0.34) return 0; const k = (i * 5) % 7; return Math.abs(b + 0.2) < 0.055 && Math.abs(a) < 0.36 ? 1 : Math.abs(a - (k % 3) * 0.16 + 0.12 - b * (k % 2 ? 0.8 : -0.8)) < 0.055 || (k > 3 && Math.abs(a + 0.22 - b * 0.7) < 0.055) ? 1 : 0; };
+  // it runs straight, and thinner, where it is wound for the hands and where rings hold it: whatever swells there would come out through them
+  const bend = (t) => 0.008 * smooth(0.2, 0.34, Math.abs(t)) * smooth(0.79, 0.7, Math.abs(t)), root = (t) => [Math.sin(t * 9) * bend(t), t, Math.cos(t * 7) * bend(t)], girth = (t) => mix(0.0135, 0.0162 + 0.0022 * Math.sin(((t + 0.85) / 0.0928) * 1.1), smooth(0.19, 0.29, Math.abs(t))), rune = (u, v, w) => { const t = (v - 0.36) / 0.03, i = Math.floor(t), a = t - i - 0.5, s = Math.atan2(u, w) * 0.0165, b = s / 0.03; if (i < 0 || i > 9 || Math.abs(b) > 0.34) return 0; const k = (i * 5) % 7; return Math.abs(b + 0.2) < 0.055 && Math.abs(a) < 0.36 ? 1 : Math.abs(a - (k % 3) * 0.16 + 0.12 - b * (k % 2 ? 0.8 : -0.8)) < 0.055 || (k > 3 && Math.abs(a + 0.22 - b * 0.7) < 0.055) ? 1 : 0; };
   // a root that grew in a spiral, burned with signs, open like a hand at the top
   const bark = (u, v, w) => { const c = root(v), a = Math.atan2(u - c[0], w - c[2]); return 0.55 * Math.sin(a * 3 + v * 26) + 0.45 * noise(u * 70, v * 9, w * 70) - (rune(u, v, w) ? 1.1 : 0); };
-  m.add({ mat: wood, k: 0.012, col: (u, v, w) => { const n = 0.72 + 0.42 * noise(u * 90, v * 10, w * 90) + 0.16 * bark(u, v, w); return rune(u, v, w) ? [0.03, 0.022, 0.018] : [0.19 * n, 0.115 * n, 0.064 * n]; } }, ...[...Array(18)].map((_, i) => { const a = -0.85 + i * 0.0928, b = a + 0.0928; return disp(cap(root(a), root(b), 0.0162 + 0.0022 * Math.sin(i * 1.1), 0.0162 + 0.0022 * Math.sin(i * 1.1 + 1.1)), 0.0017, bark); }),
+  m.add({ mat: wood, k: 0.012, col: (u, v, w) => { const n = 0.72 + 0.42 * noise(u * 90, v * 10, w * 90) + 0.16 * bark(u, v, w); return rune(u, v, w) ? [0.03, 0.022, 0.018] : [0.19 * n, 0.115 * n, 0.064 * n]; } }, ...[...Array(18)].map((_, i) => { const a = -0.85 + i * 0.0928, b = a + 0.0928; return disp(cap(root(a), root(b), girth(a), girth(b)), 0.0017, bark); }),
     ...[0, 1, 2].flatMap((k) => { const a = (k / 3) * Math.PI * 2, d = (r, y) => [Math.sin(a + y * 2.2) * r, y, Math.cos(a + y * 2.2) * r]; return [cap(d(0.008, 0.79), d(0.04, 0.845), 0.0145, 0.0115), cap(d(0.04, 0.845), d(0.058, 0.905), 0.0115, 0.0092), cap(d(0.058, 0.905), d(0.054, 0.965), 0.0092, 0.0068), cap(d(0.054, 0.965), d(0.031, 1.012), 0.0068, 0.0042), cap(d(0.031, 1.012), d(0.02, 1.034), 0.0042, 0.0018)]; }));
   // the stone: six long faces and two points
   m.add({ mat: glow, col: (u, v) => { const n = 0.75 + 0.5 * noise(u * 60, v * 30, 5); return [0.32 * n, 0.62 * n, 1 * n]; } }, { f: (u, v, w) => { let d = 0; for (let i = 0; i < 6; i++) { const a = (i * Math.PI) / 3 + 0.3; d = Math.max(d, u * Math.sin(a) + w * Math.cos(a)); } const V = Math.abs(v - 0.918); return Math.max(d - 0.0265, d * 0.72 + V * 0.69 - 0.0415) * 0.95; }, c: [0, 0.918, 0], R: 0.066 });
@@ -162,9 +172,10 @@ export const staff = () => weapon(-1, (m) => {
   wound(m, -0.185, 0.185, 0.0198, 0.98, [0.1, 0.058, 0.034]);
 }, 1.5);
 export const bow = () => weapon(1, (m) => {
-  const w = (t) => [-0.17 * t * t * 1.0 + 0.17 * 0 + (Math.abs(t) > 0.85 ? (Math.abs(t) - 0.85) * 0.5 : 0), t * 0.74, 0]; const ps = [];
+  // strung: the tips come back towards whoever holds it, and give when the string is drawn (it hangs from bone `cape0`, see packs.ts)
+  const w = (t) => [0.165 * t * t - Math.max(0, Math.abs(t) - 0.88) * 0.18, t * 0.74, 0], ps = [], skin = (x, y, z) => { const k = 0.3 * Math.min(1, (z / 0.74) ** 2); return { slotL: 1 - k, cape0: k }; };
   for (let i = -8; i < 8; i++) ps.push(cap(w(i / 8), w((i + 1) / 8), 0.0155 - Math.abs(i / 8) * 0.0085, 0.0155 - Math.abs((i + 1) / 8) * 0.0085));
-  m.add({ mat: wood, k: 0.006, col: [0.17, 0.095, 0.05] }, ...ps); grip(m, -0.06, 0.06, 0.019); m.add({ mat: cloth, col: [0.5, 0.46, 0.38] }, cap([w(1)[0], 0.74, 0], [w(1)[0], -0.74, 0], 0.0028));
+  m.add({ mat: wood, k: 0.006, col: [0.17, 0.095, 0.05], skin }, ...ps); grip(m, -0.06, 0.06, 0.019);
 });
 export const shield = () => { // strapped to the left forearm, facing outward
   const m = new Model(), C = [0.66, 0.02], R = 0.41, O = [C[0], 1.54, C[1]]; m.fine = 1.3;

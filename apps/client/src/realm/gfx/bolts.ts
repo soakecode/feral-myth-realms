@@ -18,7 +18,7 @@ export class Bolts {
   constructor(view: View) {
     const attr = (g: T.InstancedBufferGeometry, n: string, c: number, s: number) => { const a = new T.InstancedBufferAttribute(new Float32Array(c * s), s); a.setUsage(T.DynamicDrawUsage); g.setAttribute(n, a); return a; };
     const pre = { transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneMinusSrcAlphaFactor, blendSrcAlpha: T.ZeroFactor, blendDstAlpha: T.OneFactor };
-    const add = (g: T.BufferGeometry, m: T.Material, order: number) => { const o = new T.Mesh(g, m); o.frustumCulled = false; o.renderOrder = order; view.scene.add(o); };
+    const add = (g: T.BufferGeometry, m: T.Material, order: number) => { const o = new T.Mesh(g, m); o.frustumCulled = false; o.renderOrder = order; o.visible = false; g.userData.of = o; view.scene.add(o); };
     this.g.setAttribute('position', new T.Float32BufferAttribute([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0], 3)); this.g.setIndex([0, 1, 2, 0, 2, 3]); this.g.instanceCount = 0;
     this.at = [attr(this.g, 'iA', LINES, 4), attr(this.g, 'iB', LINES, 4), attr(this.g, 'iC', LINES, 4)];
     add(this.g, material({ late: true, ...pre, vert: /* glsl */ `in vec4 iA,iB,iC;out vec2 vQ;out vec3 vP;flat out vec4 vC;flat out float vL,vK;
@@ -55,7 +55,7 @@ void main(){vec3 n=iB.xyz,u=normalize(abs(n.y)>.9?cross(n,vec3(1.,0.,0.)):cross(
   /** Glowing hole left on a surface with normal n. */
   mark(x: number, y: number, z: number, nx: number, ny: number, nz: number, s: number, c: RGB, now: number) {
     const i = this.mi, [A, B, C] = this.mt; this.mi = (i + 1) % MARKS; this.mn = Math.max(this.mn, i + 1); A.setXYZW(i, x, y, z, s); B.setXYZW(i, nx, ny, nz, now); C.setXYZW(i, c[0], c[1], c[2], 1);
-    this.mg.instanceCount = this.mn; for (const a of this.mt) { a.addUpdateRange(i * 4, 4); a.needsUpdate = true; }
+    this.mg.instanceCount = this.mn; (this.mg.userData.of as T.Mesh).visible = true; for (const a of this.mt) { a.addUpdateRange(i * 4, 4); a.needsUpdate = true; }
   }
   update(dt: number) {
     for (let i = this.live.length - 1; i >= 0; i--) {
@@ -65,6 +65,6 @@ void main(){vec3 n=iB.xyz,u=normalize(abs(n.y)>.9?cross(n,vec3(1.,0.,0.)):cross(
       // the head runs ahead, the tail catches up
       const h = Math.min(1, k * 2.2 + 0.25), s = Math.max(0, k * 1.5 - 0.35), P = (q: number, j: number) => t.a[j] + (t.b[j] - t.a[j]) * q; this.line(P(s, 0), P(s, 1), P(s, 2), P(h, 0), P(h, 1), P(h, 2), t.w, t.c, t.k, 1 - k * k);
     }
-    this.g.instanceCount = this.n; if (this.n) for (const a of this.at) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * 4); a.needsUpdate = true; } this.n = 0;
+    this.g.instanceCount = this.n; (this.g.userData.of as T.Mesh).visible = this.n > 0; if (this.n) for (const a of this.at) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * 4); a.needsUpdate = true; } this.n = 0;
   }
 }

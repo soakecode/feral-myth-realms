@@ -1,5 +1,4 @@
 import { MORE } from './sounds.js';
-import { speak, type Throat } from './speech.js';
 
 // ---- sound design -------------------------------------------------------------------------------------------------------
 export type Fn = (t: number, i: number, s: S) => number;
@@ -44,10 +43,7 @@ function chimeAt(s: S, t: number) { return (s.ph(784, 6) + s.ph(1175, 7)) * E(-t
 const bed = (sr: number) => { const n = sr * 6, d = new Float32Array(n); let a = 0; for (let i = 0; i < n; i++) { a = a * 0.985 + (Math.random() * 2 - 1) * 0.015; d[i] = a * 5; } for (let i = 0; i < 4000; i++) d[i] = d[i] * (i / 4000) + d[n - 4000 + i] * (1 - i / 4000); return d; };
 /** The tail of a stone yard, in stereo: a few early bounces and a soft wash that darkens as it fades. */
 export const hall = (sr: number): Array<Float32Array<ArrayBuffer>> => [0, 1].map((side) => { const n = Math.floor(sr * 1.9), d = new Float32Array(n); let l = 0; for (let i = 0; i < n; i++) { const t = i / sr; l += (Math.random() * 2 - 1 - l) * Math.min(1, 0.55 * E(-t * 2.2) + 0.05); d[i] = l * E(-t * 3.7) * Math.min(1, t * 45); } [0.011, 0.019, 0.031, 0.043, 0.061].forEach((t, k) => { d[Math.floor((t + side * 0.0037 * (k + 1)) * sr)] += (k % 2 ? -0.7 : 0.7) / (1 + k * 0.5); }); return d; });
-/** Effort, pain and the last breath, from the same throat that talks. */
-const CRIES: Record<string, [string[], Throat]> = {
-  esfuerzo: [['¡Já!', '¡Hé!', '¡Já!', '¡Hó!', '¡Aá!'], { f0: 128, tract: 0.97, shout: true, rough: 0.3, rate: 1.25, fall: 0.25 }], dolor: [['¡Áh!', '¡Úh!', '¡Aágh!', '¡Óh!'], { f0: 138, tract: 0.98, shout: true, rough: 0.4, rate: 1.1, fall: 0.35 }],
-  grunt: [['¡Aáagh!', '¡Uúuh!', '¡Aáah!', '¡Oóogh!', '¡Eéagh!'], { f0: 132, tract: 0.93, shout: true, rough: 0.6, breath: 0.3, rate: 0.72, fall: 0.55 }],
-};
 /** Every sound of the game, one at a time. */
-export function* sounds(sr: number): Generator<[string, Float32Array<ArrayBuffer>[]]> { const all = { ...MAKE, ...MORE }; for (const n of Object.keys(all)) { const [dur, vars, f] = all[n]; yield [n, Array.from({ length: vars }, (_, v) => render(sr, dur, f, v))]; } for (const n of Object.keys(CRIES)) { const [texts, o] = CRIES[n]; yield [n, texts.map((x, k) => speak(x, { ...o, f0: o.f0 * (0.92 + k * 0.05) }, sr))]; } yield ['bed', [bed(sr)]]; }
+/** What is heard from the first moment: footsteps, the first blows and the band. */ const SOON = ['stepG', 'stepS', 'stepD', 'swing', 'cast', 'burst', 'flesh', 'laud', 'drum', 'pandero', 'flauta', 'cuerda', 'sonaja'];
+/** Every sound there is, one at a time. `have`: those that need no making. */
+export function* sounds(sr: number, have?: Set<string>): Generator<[string, Float32Array<ArrayBuffer>[]]> { yield ['bed', [bed(sr)]]; const all = { ...MAKE, ...MORE }; for (const n of new Set([...SOON, ...Object.keys(all)])) { if (have?.has(n)) continue; const [dur, vars, f] = all[n]; yield [n, Array.from({ length: vars }, (_, v) => render(sr, dur, f, v))]; } }

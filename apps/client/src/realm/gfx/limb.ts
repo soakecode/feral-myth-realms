@@ -29,6 +29,12 @@ export const point = (Q: Float32Array, b: number, ax: number, ay: number, az: nu
   between(ax, ay, az, bx, by, bz); if (k < 1) { const s = R[3] < 0 ? -1 : 1; R[0] *= k * s; R[1] *= k * s; R[2] *= k * s; R[3] = 1 - k + R[3] * k * s; const n = 1 / len4(R[0], R[1], R[2], R[3]); R[0] *= n; R[1] *= n; R[2] *= n; R[3] *= n; } turn(Q, b);
 };
 
+/** Hangs a bone from its parent again after the parent has moved. */
+export function hang(D: { parent: ArrayLike<number>; offset: ArrayLike<number> }, Q: Float32Array, P: Float32Array, L: Float32Array, S: number, b: number) {
+  const a = D.parent[b], j = a * 4, i = b * 4, o = b * 3, v = spin(Q, j, D.offset[o], D.offset[o + 1], D.offset[o + 2]); P[o] = P[a * 3] + v[0] * S; P[o + 1] = P[a * 3 + 1] + v[1] * S; P[o + 2] = P[a * 3 + 2] + v[2] * S;
+  const ax = Q[j], ay = Q[j + 1], az = Q[j + 2], aw = Q[j + 3], bx = L[i], by = L[i + 1], bz = L[i + 2], bw = L[i + 3]; Q[i] = ax * bw + aw * bx + ay * bz - az * by; Q[i + 1] = ay * bw + aw * by + az * bx - ax * bz; Q[i + 2] = az * bw + aw * bz + ax * by - ay * bx; Q[i + 3] = aw * bw - ax * bx - ay * by - az * bz;
+}
+
 /**
  * Bends the limb `a`→`b`→`c` until `c` lies on the target, or as near as its length allows.
  * It keeps the side the joint already bends to; `p` pulls the joint its way with the strength `pull`.

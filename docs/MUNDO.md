@@ -43,7 +43,7 @@ Oria, la herrera de Aliso, aprendió a encerrar una chispa de la Brasa en hueso 
 | **Aldric** | Corona de Ceniza | Que su hija no vuelva a morir |
 | **Ena** | El Umbral | Salir |
 
-Las Bestias hablan a través del héroe, en frases cortas y sin preguntas.
+Las Bestias hablan dentro del héroe, en frases cortas.
 
 ## El curso del juego
 
@@ -108,7 +108,7 @@ Hay una casa cerrada en la aldea. Nadie habla de ella y nadie ha echado la llave
 
 ## Cómo suena la gente
 
-- **Maren**: seca, con chiste corto. Nunca da las gracias.
+- **Maren**: seca, con chiste corto. Le cuesta dar las gracias.
 - **Oria**: habla de hierro cuando quiere hablar de otra cosa.
 - **Berta**: tranquila, precisa, sin misterio impostado. Dice las cosas como son.
 - **Tello**: atropellado.
@@ -116,4 +116,6 @@ Hay una casa cerrada en la aldea. Nadie habla de ella y nadie ha echado la llave
 - **Corvo**: encantador hasta que deja de interesarle.
 - **Hroald**: frases completas, ninguna de más.
 - **Aldric**: educado. Lo peor de él es que se le entiende.
-- **Las Bestias**: presente de indicativo, sin adornos.
+- **Las Bestias**: en primera persona y sin adornos.
+
+Todos hablan como se habla: frases cortas, dudas, alguna broma, y lo importante dicho con palabras corrientes. Quien no sabe algo lo dice, y quien no quiere contarlo cambia de tema.

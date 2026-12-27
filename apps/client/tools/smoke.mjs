@@ -37,7 +37,7 @@ await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Network.enable
 await cdp('Page.navigate', { url }); await sleep(300);
 check('primera visita', await live(), `lista a los ${await js('performance.now()|0')} ms, ${(bytes / 1024) | 0} KB`); await sleep(1500); await shot('1-menu');
 await js('document.querySelector("#new").click()'); await sleep(700); await js('document.querySelector("#sail").click()'); await sleep(4000); await shot('2-partida');
-await js('document.querySelector(".k-card")?.click()'); await sleep(700);
+for (let i = 0; i < 40 && (await js('__fmr().game.hud.card.on')); i++) { await js('document.querySelector(".k-card")?.click()'); await sleep(400); } await sleep(500);
 await js('g=__fmr().game;g.input.press("KeyW")'); const from = await js('g.hero.z'); await sleep(2000); await js('g.input.drop("KeyW")'); const walked = Math.abs((await js('g.hero.z')) - from);
 check('el héroe camina', walked > 2, `${walked.toFixed(1)} m`);
 // real mouse events: a button that cannot be pressed must not pass unnoticed

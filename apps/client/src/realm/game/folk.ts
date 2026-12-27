@@ -1,3 +1,4 @@
+import type { Feeling } from '../gfx/mien.js';
 import type { Perch, Plan } from '../world/rooms.js';
 import { len } from '../world/metric.js';
 import type { Spec } from './defs.js';
@@ -11,38 +12,41 @@ import { KIDS, WEAR, type Outfit } from './wear.js';
 type Duty = 'sleep' | 'eat' | 'work' | 'stroll' | 'tavern' | 'play' | 'shelter';
 /** Houses with a bed for whoever lives in the village, and houses with a table where strangers sit down too. */
 const LODGING = new Set(['home', 'farm', 'lodge', 'fisher', 'store', 'smith', 'bakery', 'healer', 'study', 'tavern']), BOARD = new Set(['tavern', 'kitchen', 'home', 'farm', 'lodge', 'fisher', 'bakery']);
-/** What the hand needs for each task. */
-const TOOL: Record<string, string> = { Hammer: '+hammer', Pick: '+pick', Sweep: '+broom', Stir: '+ladle', SitDrink: '+mug', SitEat: '+loaf' };
 /** How people show that they are glad. */
-const GLAD = ['Clap', 'Hurrah', 'Clap', 'Hurrah', 'Wave'];
+const GLAD = ['Clap', 'Hurrah', 'Clap', 'Hurrah', 'Wave'], /** Long hanging sleeves are not for lifting. */ LOOSE = /coat|robe/;
 const pick = <A>(l: readonly A[]): A | undefined => l[Math.floor(Math.random() * l.length)];
 
+const TEMPERS: readonly Feeling[] = ['calm', 'calm', 'warm', 'low', 'tired', 'dry', 'heed', 'stern'];
 /** Someone who lives here: works, eats, talks, shelters from the rain and sleeps at home. */
 export class Folk extends Walker {
   hired = false; joy = 0; readonly home: [number, number]; readonly kind: Outfit['kind'];
-  /** Hours ahead of everybody else, or behind. */ private readonly early = (Math.random() - 0.5) * 1.7; private bed: Perch | null = null; private peril: Unit | null = null; private scanT = Math.random(); private hello = 8 + Math.random() * 20; private load = ''; private tool = ''; /** How long it has been talked to. */ heed = 0;
+  /** Hours ahead of everybody else, or behind. */ private readonly early = (Math.random() - 0.5) * 1.7; private bed: Perch | null = null; private peril: Unit | null = null; private scanT = Math.random(); private hello = 8 + Math.random() * 20; private load = ''; private itch = 5 + Math.random() * 30; /** How long it has been talked to. */ heed = 0;
   readonly look: number; readonly kid: boolean;
   constructor(g: Game, readonly zone: Zone, x: number, z: number, readonly soul: Soul) {
     const kid = !!soul.kid, w = (kid ? KIDS : WEAR)[soul.look % (kid ? KIDS : WEAR).length], spec: Spec = { id: 'folk', name: soul.name, parts: [w.body, w.head], tint: w.tint, scale: w.scale, hp: 1, walk: { man: 1.24, woman: 1.2, old: 0.74, child: 1.45 }[w.kind], run: w.kind === 'old' ? 2.4 : kid ? 3.3 : 3.8, poise: 1, r: kid ? 0.26 : 0.34, xp: 0, gold: 0, sight: 0, swings: [] };
     super(g, spec, 2, x, z); this.look = soul.look; this.kid = kid; this.kind = w.kind; this.manner = MANNERS[w.kind]; this.home = [x, z]; this.yaw = Math.random() * 6; this.doing.t = Math.random() * 1.5;
   }
+  /** How each of them takes life, when nothing happens. */ private readonly temper: Feeling = TEMPERS[Math.floor(Math.random() * TEMPERS.length)];
+  protected override mood(): Feeling { return this.part || this.dead ? super.mood() : this.peril ? 'fear' : this.joy > 0 ? 'bright' : this.heed > 0 ? 'warm' : this.kid ? 'bright' : this.fig?.acting === 'Laugh' ? 'bright' : this.temper; }
   /** Within earshot and free to answer. */
   get atEase() { return !this.hidden && !this.peril && this.joy <= 0 && !(this.still && this.doing.q?.k === 'bed'); }
   update(dt: number) {
     const g = this.g, h = g.hero; if (this.hidden) { this.dist = g.eyeDist(this); if ((this.doing.t -= dt) <= 0) this.next(); return; }
-    this.tick(dt); this.wishX = this.wishZ = 0; if (this.cast) { this.face = this.yawTo(h); this.eyeOn = h; this.turn(dt, 4); this.move(dt); this.animate(dt); return; } this.hurry = 7; this.easy = false; this.hello -= dt; this.heed -= dt;
+    this.tick(dt); this.wishX = this.wishZ = 0; if (this.part) { this.perform(dt); return; } this.hurry = 7; this.easy = false; this.hello -= dt; this.heed -= dt;
     if ((this.scanT -= dt) < 0) { this.scanT = 0.35 + Math.random() * 0.3; let s = 15; this.peril = null; for (const m of g.mobs) if (m.side === 1 && m.alive && !m.hidden) { const d = m.distTo(this); if (d < s && Math.abs(m.y - this.y) < 5) { s = d; this.peril = m; } } }
     // behind a closed door nobody runs: whoever sits or sleeps goes on, and nobody sets foot outside
     const safe = !!this.peril && !!this.room && !this.room.open && this.peril.room !== this.room; if (safe && !this.still && this.doing.k === 'walk') { this.quit(); this.doing.t = 2 + Math.random() * 2; this.face = this.yawTo(this.peril!); }
     if (this.peril && !safe) { this.flee(this.peril, dt); }
-    else if ((this.joy -= dt) > 0) { this.rise(true); this.face = this.yawTo(h); if (this.fig!.acting === '') this.fig!.action(pick(GLAD)!, 0.92 + Math.random() * 0.2, false); }
+    else if ((this.joy -= dt) > 0) { this.rise(true); this.face = this.yawTo(h); if (this.fig!.acting === '') this.fig!.action(LOOSE.test(this.fig!.parts[0]) ? 'Clap' : pick(GLAD)!, 0.92 + Math.random() * 0.2, false); }
     else if (this.ensconce(dt)) { if (this.heed > 0) this.eyeOn = h; else this.greetHero(); this.animate(dt); return; }
     else if (this.heed > 0) { this.easy = true; this.face = this.yawTo(h); this.eyeOn = h; }
-    else { if (!this.spend(dt, this.load ? Math.min(this.spec.walk, 1.04) : this.kid && this.doing.k === 'walk' ? (this.doing.clip === 'run' ? 2.7 : 1.7) : this.spec.walk)) this.next(); this.greetHero(); }
+    else { if (!this.spend(dt, this.load ? Math.min(this.spec.walk, 1.04) : this.kid && this.doing.k === 'walk' ? (this.doing.clip === 'run' ? 2.7 : 1.7) : this.spec.walk)) this.next(); this.greetHero(); this.ease(dt); }
     this.turn(dt, this.easy ? 3.1 : 8); this.crowd(dt); this.move(dt, this.dist > 60); this.animate(dt);
   }
-  protected override animate(dt: number) { const t = this.fig!.acting === '' ? (TOOL[this.stand()] ?? '') : this.tool; if (t !== this.tool) { this.tool = t; this.outfit(); } super.animate(dt); }
-  private outfit() { this.fig!.parts = [this.spec.parts[0], this.spec.parts[1], ...(this.load ? [this.load] : []), ...(this.tool ? [this.tool] : [])]; }
+  protected override animate(dt: number) { this.wield(); super.animate(dt); }
+  protected override outfit() { this.fig!.parts = [this.spec.parts[0], this.spec.parts[1], ...(this.load ? [this.load] : []), ...(this.tool ? [this.tool] : [])]; }
+  /** Something funny said between two, or the arms up after a long while on the feet. */
+  private ease(dt: number) { if ((this.itch -= dt) > 0) return; this.itch = 12 + Math.random() * 34; const D = this.doing, f = this.fig!; if (this.load || this.tool || f.acting || len(this.vx, this.vz) > 0.15 || this.g.calm < 6) return; if (D.k === 'talk' && D.who && this.distTo(D.who) < 1.8) { if (D.clip === 'Listen' && !['low', 'tired', 'stern'].includes(this.temper)) f.action('Laugh', 1, true, 0, 0.4); } else if (D.k === 'stand' && !D.clip && !LOOSE.test(f.parts[0]) && Math.random() < 0.6) f.action('Stretch', 1, true, 0, 0.55); }
   /** A nod for whoever freed the place. */
   private greetHero() { const h = this.g.hero; if (this.hello > 0 || this.g.mode !== 'fight' || this.distTo(h) > 4.2 || !this.atEase || Math.abs(this.yawTo(h) - this.yaw) % 6.283 > 1.6 || h.riding || this.g.calm < 4) return; this.hello = 45 + Math.random() * 60; this.eyeOn = h; if (this.g.errands.due(this.soul.name)) { this.hello = 26; this.heed = 3.4; if (!this.still) this.fig!.action('Wave', 1, true); this.g.errands.say(this, pick(CALLS)!); return; } if (!this.still && this.doing.k !== 'talk') this.fig!.action(this.kid ? 'Wave' : Math.random() < 0.6 ? 'Bow' : 'Wave', 1, true); this.g.audio.bark(this, this.g.engine.sky.isNight ? 'night' : Math.random() < 0.6 ? 'hello' : 'day'); }
   private flee(from: Unit, dt: number) {

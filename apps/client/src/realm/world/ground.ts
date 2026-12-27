@@ -1,13 +1,13 @@
 import { CELL, HALF, RES, type WorldData } from './layout.js';
 
-/** CPU view of the same fields the shaders read, so feet and grass agree. */
+/** CPU view of the same fields the shaders read, so feet and grass agree with the ground that is drawn: two flat triangles to a square, split along +x+z. */
 export class Ground {
   constructor(readonly data: WorldData) {}
   y(x: number, z: number): number {
     const u = (x + HALF) / CELL, v = (z + HALF) / CELL;
     if (u < 0 || v < 0 || u >= RES - 1 || v >= RES - 1) return -30;
-    const i = u | 0, j = v | 0, fx = u - i, fz = v - j, k = j * RES + i, h = this.data.height;
-    return (h[k] * (1 - fx) + h[k + 1] * fx) * (1 - fz) + (h[k + RES] * (1 - fx) + h[k + RES + 1] * fx) * fz;
+    const i = u | 0, j = v | 0, fx = u - i, fz = v - j, k = j * RES + i, h = this.data.height, a = h[k], d = h[k + RES + 1], b = h[fx > fz ? k + 1 : k + RES];
+    return fx > fz ? a + (b - a) * fx + (d - b) * fz : a + (b - a) * fz + (d - b) * fx;
   }
   /** Upward component of the surface normal: 1 is flat. */
   up(x: number, z: number): number {
@@ -40,7 +40,7 @@ export class Ground {
     }
     const w = this.data.normal, a = r + CELL * 2, i2 = Math.min(RES - 1, Math.ceil((x + a + HALF) / CELL)), j2 = Math.min(RES - 1, Math.ceil((z + a + HALF) / CELL));
     for (let j = Math.max(0, Math.floor((z - a + HALF) / CELL)); j <= j2; j++) for (let i = Math.max(0, Math.floor((x - a + HALF) / CELL)); i <= i2; i++) {
-      const v = 128 * Math.min(1, Math.max(0, (depth(i * CELL - HALF, j * CELL - HALF) + 1.7) / 1.1)), k = (j * RES + i) * 4 + 3; if (255 - v < w[k]) w[k] = 255 - v;
+      const d = depth(i * CELL - HALF, j * CELL - HALF), v = d > -0.4 ? 150 : 128 * Math.min(1, Math.max(0, (d + 1.7) / 1.1)), k = (j * RES + i) * 4 + 3; if (255 - v < w[k]) w[k] = 255 - v;
     }
   }
 }

@@ -90,21 +90,6 @@ export const band = (c, rx, rz, h, t, e) => ({
   }),
   c, R: len2(Math.max(rx, rz) + t, h),
 });
-/** Hollow cone-like garment between y0 (bottom) and y1 (top). */
-export const drape = (y0, y1, bot, top, t, o = {}) => ({
-  f: (x, y, z) => {
-    z -= o.z ?? 0;
-    const th = Math.atan2(x, z), k = clamp((y1 - y) / (y1 - y0), -0.2, 1.2), kk = Math.pow(Math.max(0, k), o.pow ?? 1), n = o.n ?? 9, h = Math.round(n * 2.3), R = len2(x, z) || 1e-6;
-    const rx = mix(top[0], bot[0], kk), rz = mix(top[1], bot[1], kk), A = (o.fold ?? 0.02) * Math.max(0, k) * (1 + 0.5 * noise((x / R) * 1.7 + 9, y * 2, (z / R) * 1.7)), a = th * n + noise((x / R) * 1.4, y * 3, (z / R) * 1.4) * 1.9, b = th * h + 1.7;
-    // how steep the fold is: the cloth keeps its thickness on the way in and out
-    const s = (A * (n * Math.cos(a) + 0.45 * h * Math.cos(b))) / Math.max(0.06, R), r = len2(x / rx, z / rz), d = Math.abs((r - 1) * Math.min(rx, rz) - A * (Math.sin(a) + 0.45 * Math.sin(b))) / Math.sqrt(1 + s * s) - t;
-    const hem = y0 + (o.rag ?? 0) * (noise(x * 14, 1, z * 14) + noise(x * 40, 5, z * 40) * 0.5);
-    let q = Math.max(hem - y, y - y1);
-    if (o.slit) q = Math.max(q, o.slit(x, y, z, th));
-    return Math.max(d, q) * 0.8;
-  },
-  c: [0, (y0 + y1) / 2, o.z ?? 0], R: len2((y1 - y0) / 2, Math.max(...bot, ...top) + 0.06) + 0.03,
-});
 /** Displace a primitive. */
 export const disp = (p, amp, fn) => ({ ...p, f: (x, y, z) => p.f(x, y, z) - amp * fn(x, y, z), R: p.R + Math.abs(amp) * 1.6 });
 export const furry = (p, amp = 0.012, s = 60) =>

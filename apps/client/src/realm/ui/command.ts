@@ -69,12 +69,12 @@ export class CommandBar {
 
   // ---- frame ------------------------------------------------------------------------------------------------------
   update(real: number) {
-    const g = this.g, I = g.input, S = this.box; if (I.hit('M0')) this.drag = [I.mx, I.my];
+    const g = this.g, I = g.input, S = this.box; if (I.hit('M0')) this.drag = I.struck('M0');
     if (this.drag) {
       const [a, b] = this.drag, x0 = Math.min(a, I.mx), y0 = Math.min(b, I.my), w = Math.abs(a - I.mx), h = Math.abs(b - I.my), wide = w + h >= CLICK; S.classList.toggle('off', !wide); Object.assign(S.style, { left: `${x0}px`, top: `${y0}px`, width: `${w}px`, height: `${h}px` });
       if (!I.has('M0')) { this.drag = null; S.classList.add('off'); const add = I.down('ShiftLeft'); if (!wide) this.click(I.mx, I.my, add); else { const l: Mob[] = []; for (const m of this.mine()) { const p = g.screen(m.x, m.y + 0.9, m.z), on = !!p && p[0] > x0 && p[0] < x0 + w && p[1] > y0 && p[1] < y0 + h; m.selected = on || (add && m.selected); if (on) l.push(m); } if (l[0]) { g.audio.play('ui', 0.3); this.reply(l[0]); } } this.slow = 0; }
     }
-    if (I.hit('M2')) this.go(I.mx, I.my); (['KeyZ', 'KeyX', 'KeyC'] as const).forEach((k, i) => { if (I.hit(k)) this.order(RES[i]); }); if (I.hit('KeyT')) this.order('follow'); if (I.hit('KeyG')) this.order('stay');
+    if (I.hit('M2')) this.go(...I.struck('M2')); (['KeyZ', 'KeyX', 'KeyC'] as const).forEach((k, i) => { if (I.hit(k)) this.order(RES[i]); }); if (I.hit('KeyT')) this.order('follow'); if (I.hit('KeyG')) this.order('stay');
     for (const k of ['1', '2', '3']) if (I.hit('Digit' + k)) { if (I.down('ShiftLeft')) { this.groups[k] = this.picked().map((m) => m.id); g.hud.toast(`Grupo ${k}: ${this.groups[k].length}`); } else { const s = new Set(this.groups[k] ?? []); for (const m of this.mine()) m.selected = s.has(m.id); this.slow = 0; } }
     if ((this.slow -= real) <= 0) { this.slow = 0.12; this.refresh(); } this.mark();
   }

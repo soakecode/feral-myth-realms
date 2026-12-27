@@ -3,11 +3,16 @@ import { inflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { damp, ease, Spring, trail, waver } from '../src/realm/game/motion';
 import { CastData, type CastRenderer } from '../src/realm/gfx/cast';
+import { Heads } from '../src/realm/gfx/heads';
+import { Packed } from '../src/realm/gfx/packed';
 import { Beast } from '../src/realm/gfx/beast';
 import { Figure } from '../src/realm/gfx/figure';
+import { PACE } from '../src/realm/gfx/gait';
 import { bend } from '../src/realm/gfx/limb';
 import type { Ground } from '../src/realm/world/ground';
 import { Solids, type Solid } from '../src/realm/world/solids';
+
+const packed = <M>(name: string) => new Packed<M>(new Uint8Array(inflateRawSync(readFileSync(new URL(`../public/realm/${name}.bin`, import.meta.url)))));
 
 const seeded = (s: number) => () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 const gap = (P: ArrayLike<number>, a: number, b: number) => Math.hypot(P[a * 3] - P[b * 3], P[a * 3 + 1] - P[b * 3 + 1], P[a * 3 + 2] - P[b * 3 + 2]);
@@ -50,7 +55,7 @@ describe('las extremidades', () => {
 describe('los pies en el suelo', () => {
   // everybody starts a movement at a moment of their own: here, all at the same one
   beforeEach(() => { vi.spyOn(Math, 'random').mockReturnValue(0.3); }); afterEach(() => { vi.restoreAllMocks(); });
-  const data = new CastData(new Uint8Array(inflateRawSync(readFileSync(new URL('../public/realm/cast.bin', import.meta.url)))));
+  const data = new CastData(packed('cast'), new Heads(packed('heads')));
   const stand = (floor: ((x: number, z: number) => number) | null, clip = 'Idle') => {
     const r = { data, skin() {}, set() {}, own() {}, push() {}, alloc: () => 0, free() {} } as unknown as CastRenderer, f = new Figure(r, ['guardian'], [1, 1, 1]);
     f.play(clip, 0); f.y = floor ? floor(0, 0) : 0; f.floor = floor; for (let i = 0; i < 90; i++) f.update(1 / 60, 2, true, i / 60); return f;
@@ -90,6 +95,43 @@ describe('los pies en el suelo', () => {
   it('la mano va al sitio que se le da', () => {
     const f = stand(null), h = f.left, sh = [f.wp[12], f.wp[13], f.wp[14]]; h.w = 1; h.x = sh[0] - 0.05; h.y = sh[1] - 0.2; h.z = sh[2] + 0.35; f.update(1 / 60, 2, true, 2);
     expect(Math.hypot(f.wp[21] - h.x, f.wp[22] - h.y, f.wp[23] - h.z)).toBeLessThan(0.02);
+  });
+});
+
+describe('lo que se lleva en la mano', () => {
+  beforeEach(() => { vi.spyOn(Math, 'random').mockReturnValue(0.3); }); afterEach(() => { vi.restoreAllMocks(); });
+  const data = new CastData(packed('cast'), new Heads(packed('heads'))), r = { data, skin() {}, set() {}, own() {}, push() {}, alloc: () => 0, free() {} } as unknown as CastRenderer, GAITS = ['Old', 'Stroll', 'Walk', 'March', 'Jog', 'Run'];
+  // metres from the grip to each end
+  const ENDS: Record<string, [number, number]> = { staff: [-0.871, 1.036], spear: [-0.814, 1.398], maul: [-0.482, 1.101], sword: [-0.151, 0.971], axe: [-0.284, 0.518] }, axis = { x: 0, y: 0, z: 0 };
+  const ends = (f: Figure, what: string) => { const q = data.restQ, [x, y, z, w] = [-q[44], -q[45], -q[46], q[47]], a = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)]; return ENDS[what].map((d) => { f.point(11, a[0] * d, a[1] * d, a[2] * d, axis); return [axis.x, axis.y, axis.z]; }); };
+  const carry = (parts: string[], clip: string, each: (f: Figure, beat: number) => void) => { const f = new Figure(r, parts, [1, 1, 1]), go = GAITS.includes(clip); f.floor = () => 0; f.play('Stand', 0); for (let i = 0; i < 200; i++) { if (go) { f.gait(clip, clip, 0, 1 / data.clips[clip].dur); f.z += PACE[clip] / 60; } else f.play(clip, 0.2); f.update(1 / 60, 2, true, i / 60); if (i > 70) each(f, f.beat); } };
+  /** Hips to belly, to chest, to neck, and both legs: how thick each one is. */
+  const FLESH: Array<[number, number, number]> = [[0, 1, 0.15], [1, 2, 0.16], [2, 3, 0.09], [12, 13, 0.085], [13, 14, 0.06], [16, 17, 0.085], [17, 18, 0.06]];
+  const inside = (f: Figure, [a, b]: number[][]) => { let worst = 0; const P = f.wp; for (const [i, j, rad] of FLESH) for (let k = 0; k <= 20; k++) { const p = a.map((v, c) => v + ((b[c] - v) * k) / 20), o = [0, 1, 2].map((c) => P[i * 3 + c]), u = [0, 1, 2].map((c) => P[j * 3 + c] - o[c]), t = Math.max(0, Math.min(1, u.reduce((s, v, c) => s + v * (p[c] - o[c]), 0) / u.reduce((s, v) => s + v * v, 0))); worst = Math.max(worst, rad - Math.hypot(...p.map((v, c) => v - o[c] - u[c] * t))); } return worst; };
+  it('nada atraviesa a quien lo lleva, ni parado ni andando ni corriendo', () => {
+    for (const [body, what] of [['robe', 'staff'], ['arcanist', 'staff'], ['soldier', 'spear'], ['berserker', 'maul'], ['guardian', 'sword'], ['berserker', 'axe']]) for (const clip of [body === 'robe' ? 'StandOld' : 'StandHip', 'Stand', 'StandEasy', ...GAITS]) { let worst = 0; carry([body, what], clip, (f) => { worst = Math.max(worst, inside(f, ends(f, what))); }); expect(worst, `${what} en ${clip}`).toBeLessThan(0.035); }
+  });
+  it('quien se apoya en un asta abre, coge y bebe con la mano izquierda', () => {
+    for (const what of ['staff', 'spear', 'maul']) for (const act of ['Interact', 'Taste']) {
+      let worst = 0, far = 0, near = 9, n = 0; const f = new Figure(r, ['soldier', what], [1, 1, 1]); f.floor = () => 0; f.play('StandEasy', 0); for (let i = 0; i < 60; i++) f.update(1 / 60, 2, true, i / 60); f.action(act, 1.4, true);
+      for (; f.acting !== '' && n < 200; n++) { f.update(1 / 60, 2, true, 1 + n / 60); worst = Math.max(worst, inside(f, ends(f, what))); const P = f.wp; far = Math.max(far, P[20] - f.z); near = Math.min(near, Math.hypot(P[18] - P[9], P[19] - P[10] - 0.08, P[20] - P[11])); }
+      expect(n, `${act} con ${what} termina`).toBeLessThan(200); expect(worst, `${what} en ${act}`).toBeLessThan(0.035); if (act === 'Interact') expect(far, `la izquierda llega adelante con ${what}`).toBeGreaterThan(0.35); else expect(near, `la izquierda llega a la boca con ${what}`).toBeLessThan(0.3);
+    }
+  });
+  it('para beber, el frasco llega a los labios y la hoja deja la mano libre mientras tanto', () => {
+    const drawn: string[] = [], pen = { ...r, push: (p: string) => { drawn.push(p); } } as unknown as CastRenderer;
+    for (const [what, hand, flask] of [['sword', 11, '+flask'], ['axe', 11, '+flask'], ['staff', 7, '+flaskL'], ['spear', 7, '+flaskL']] as const) {
+      const f = new Figure(pen, ['soldier', what], [1, 1, 1]); f.floor = () => 0; f.play('Stand', 0); for (let i = 0; i < 60; i++) f.update(1 / 60, 2, true, i / 60); f.action('Taste', 1, true); let near = 9, seen = false;
+      for (let n = 0; f.acting !== '' && n < 200; n++) {
+        f.update(1 / 60, 2, true, 1 + n / 60); drawn.length = 0; f.submit(1); if (!drawn.includes(flask)) { expect(drawn).toContain(what); continue; } seen = true; expect(drawn.includes(what)).toBe(hand === 7);
+        const q = data.restQ, o = hand * 4, [x, y, z, w] = [-q[o], -q[o + 1], -q[o + 2], q[o + 3]]; f.point(hand, 2 * (x * z + w * y) * 0.071, 2 * (y * z - w * x) * 0.071, (1 - 2 * (x * x + y * y)) * 0.071, axis); near = Math.min(near, Math.hypot(axis.x, axis.y - 1.6, axis.z - 0.13));
+      }
+      expect(seen, `frasco con ${what}`).toBe(true); expect(near, `del frasco a los labios con ${what}`).toBeLessThan(0.05);
+    }
+  });
+  it('la vara se apoya en el suelo y no resbala mientras el cuerpo pasa', () => {
+    carry(['robe', 'staff'], 'StandOld', (f) => { const [foot, top] = ends(f, 'staff'); expect(Math.abs(foot[1])).toBeLessThan(0.02); expect(top[1]).toBeGreaterThan(1.7); });
+    let at = 0, on = false, steps = 0; carry(['robe', 'staff'], 'Walk', (f, beat) => { const [foot] = ends(f, 'staff'); if (beat > 0.06 && beat < 0.5) { if (!on) { on = true; steps++; at = foot[2]; } expect(Math.abs(foot[1])).toBeLessThan(0.03); expect(Math.abs(foot[2] - at)).toBeLessThan(0.05); } else on = false; }); expect(steps).toBeGreaterThan(1);
   });
 });
 
