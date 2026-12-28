@@ -1,5 +1,5 @@
 // Photographs the opening scene: the picture seen while the game loads, wide and upright, and the card of a shared link.
-//   npm run build:client && npm run portada
+//   npm run build:client && npm run portada             (npm run portada -- tarjeta takes only that one)
 // Writes public/realm/portada.webp, public/realm/portada-v.webp and public/tarjeta.jpg. Set CHROME if the browser is not in a usual place.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -29,7 +29,7 @@ const cdp = (method, params = {}) => new Promise((r) => { wait.set(++id, r); soc
 const js = async (expression) => (await cdp('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result?.value;
 
 await cdp('Page.enable'); await cdp('Runtime.enable'); let bad = 0;
-for (const s of SHOTS) {
+for (const s of SHOTS.filter((s) => !process.argv[2] || s.file.includes(process.argv[2]))) {
   const { identifier } = await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `try{localStorage.setItem('fmr-realm-set',JSON.stringify({quality:'${s.tier}',mute:true}))}catch{}` });
   await cdp('Emulation.setDeviceMetricsOverride', { width: s.w, height: s.h, deviceScaleFactor: 1, mobile: false }); await cdp('Page.navigate', { url: 'http://localhost:4181/' }); await sleep(400);
   let live = false; for (let i = 0; i < 400 && !live; i++) { live = await js('!!document.body && document.body.classList.contains("live")'); if (!live) await sleep(150); }
