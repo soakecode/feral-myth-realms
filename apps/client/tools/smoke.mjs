@@ -45,7 +45,7 @@ const mouse = async (points, button = 'left') => { const ev = (type, [x, y], hel
 const press = async (q) => { const p = await js(`(()=>{const r=document.querySelector(${JSON.stringify(q)})?.getBoundingClientRect();return r?[r.x+r.width/2,r.y+r.height/2]:null})()`); if (p) await mouse([p]); return !!p; };
 await js('d=g.war.crew.depots[0];g.hero.x=d.x+6;g.hero.z=d.z+6;g.hero.y=g.ground.y(d.x+6,d.z+6);g.hud.open("hold")'); await sleep(500); const hands = await js('g.war.crew.hands().length'); await press('[data-m=wood]');
 check('el panel contrata a un campesino con el ratón', (await js('g.war.crew.hands().length')) === hands + 1); await press('[data-a=go]'); await js('g.hud.panel&&g.hud.shut()');
-await js('g.toggleCommand()'); await sleep(900); await mouse([[60, 80], [640, 300], [1200, 440]]); const chosen = await js('g.war.crew.all().filter((m)=>m.selected).length'); check('un recuadro elige a los campesinos', chosen > 0, String(chosen)); await press('.c-set [data-r=iron]');
+await js('g.toggleCommand()'); await sleep(900); await mouse([[260, 80], [640, 300], [1200, 440]]); const chosen = await js('g.war.crew.all().filter((m)=>m.selected).length'); check('un recuadro elige a los campesinos', chosen > 0, String(chosen)); await press('.c-set [data-r=iron]');
 check('van a por hierro', (await js('g.war.crew.at("iron").length')) > 0); await shot('2b-mando'); await js('g.toggleCommand()');
 await js('g.store()'); await sleep(2500); check('queda instalado para jugar sin conexión', await js('navigator.serviceWorker.getRegistration().then(r=>!!(r&&r.active))'));
 bytes = 0; await cdp('Page.reload'); await sleep(300); check('segunda visita', await live(), `lista a los ${await js('performance.now()|0')} ms, ${(bytes / 1024) | 0} KB`);

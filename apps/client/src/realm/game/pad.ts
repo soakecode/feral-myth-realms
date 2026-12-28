@@ -35,7 +35,7 @@ export class Pad {
   /** Asking the browser for its pads every frame costs more than reading one: with none about, it is asked twice a second. */
   private rest = 0;
   private pad(): Gamepad | null { if (this.rest-- > 0) return null; const l = navigator.getGamepads?.() ?? []; for (const p of l) if (p?.connected && p.buttons.length >= 12) { this.rest = 0; return p; } this.rest = 30; return null; }
-  private place(): Where { if (!this.live()) return 'menu'; const g = this.g, H = g.hud; return H.panel ? 'panel' : H.card.on || H.talk.on ? 'talk' : H.gifts.on ? 'gift' : g.mode === 'command' ? 'command' : g.works.pick ? 'works' : 'play'; }
+  private place(): Where { if (!this.live()) return 'menu'; const g = this.g, H = g.hud; return H.panel ? 'panel' : H.card.on || H.talk.on ? 'talk' : H.gifts.on ? 'gift' : g.works.pick ? 'works' : g.mode === 'command' ? 'command' : 'play'; }
 
   update(dt: number) {
     const I = this.I, p = this.pad(); for (const c of this.taps) I.drop(c); this.taps.length = 0; const H = this.g.haptics; if (!p) { if (I.touch && this.g.settings.rumble && !this.g.paused && this.live()) H.update(dt, null, true); else H.hush(); this.leave(); return; }
@@ -71,7 +71,7 @@ export class Pad {
   /** From above: the middle of the screen is the pointer. */
   private command(lx: number, ly: number, rx: number, ry: number) {
     const I = this.I, O = this.g.hud.orders; I.stick[0] = lx; I.stick[1] = -ly; I.mx = innerWidth / 2; I.my = innerHeight / 2; const turn = (b: number, c: string, on: boolean) => { if (on && !this.held.has(b)) this.hold(b, c); else if (!on && this.held.has(b)) { this.held.delete(b); I.drop(c); } }; turn(90, 'KeyQ', rx < -0.3); turn(91, 'KeyE', rx > 0.3); I.wheel += ry * 0.35;
-    if (this.hit(B.a)) O.brush(true); else if (this.now[B.a]) O.brush(false); if (this.hit(B.x) || this.hit(B.rt)) this.tap('M2'); if (this.hit(B.y)) O.cycle(); if (this.hit(B.b) || this.hit(B.menu)) this.tap('Tab'); if (this.hit(B.up)) this.tap('KeyZ'); if (this.hit(B.left)) this.tap('KeyX'); if (this.hit(B.right)) this.tap('KeyC'); if (this.hit(B.lb)) this.tap('KeyT'); if (this.hit(B.rb)) this.tap('KeyG');
+    if (this.hit(B.a)) O.brush(true); else if (this.now[B.a]) O.brush(false); if (this.hit(B.x) || this.hit(B.rt)) this.tap('M2'); if (this.hit(B.y)) O.cycle(); if (this.hit(B.r3)) this.tap('Space'); if (this.hit(B.down)) this.tap('KeyB'); if (this.hit(B.b) || this.hit(B.menu)) this.tap('Tab'); if (this.hit(B.up)) this.tap('KeyZ'); if (this.hit(B.left)) this.tap('KeyX'); if (this.hit(B.right)) this.tap('KeyC'); if (this.hit(B.lb)) this.tap('KeyT'); if (this.hit(B.rb)) this.tap('KeyG');
   }
   /** Every blow says what it feels like; explosions, falls and roars are told by how much they shake the view. */
   private rumble(p: Gamepad, real: number) {

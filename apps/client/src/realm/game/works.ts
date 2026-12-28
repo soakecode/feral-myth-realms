@@ -114,6 +114,8 @@ function ramp(b: Builder) {
 }
 /** Body of each piece; moving parts are built on their own. */
 const MODEL: Record<PieceId, (b: Builder) => void> = { wall, gate: gatePosts, barricade, spikes, brazier, ballista: ballistaBase, platform, ramp };
+/** A piece complete, with what moves in it at rest. */
+export function whole(id: PieceId): Builder { const b = new Builder(null, 0, 0, 0); MODEL[id](b); if (id === 'gate') gateDoor(b, false); if (id === 'ballista') ballistaHead(b); return b; }
 
 // ---- footprints ------------------------------------------------------------------------------
 /** Horizontal distance from a point to a w × d rectangle turned by (c, s). */
@@ -181,13 +183,15 @@ export class Works {
   }
   /** Dismantle the piece the reticle is on (or nearest within 3 m of the aimed point); gives back half its cost. */
   salvage(): boolean {
-    const g = this.g, p = this.aimed(3); if (!p || g.hero.distTo(p) > 18) { g.audio.play('deny', 0.4); return false; }
+    const g = this.g, p = this.aimed(3); if (!p || (g.mode !== 'command' && g.hero.distTo(p) > 18)) { g.audio.play('deny', 0.4); return false; }
     g.audio.at('hammer', p.x, p.y + 1, p.z, 0.8); this.destroy(p, true); return true;
   }
 
+  /** From above: the point of the ground the piece goes to. */ readonly spot = { x: 0, y: 0, z: 0 };
+  private get eye() { return this.g.mode === 'command' ? this.spot : this.g.hero.aim; }
   /** The piece under the reticle, else the closest one within `reach` of the aimed point. */
   private aimed(reach: number): Piece | null {
-    const a = this.g.hero.aim; let best: Piece | null = null, bs = reach;
+    const a = this.eye; let best: Piece | null = null, bs = reach;
     for (let i = 0; i < this.list.length; i++) {
       const p = this.list[i]; if (Math.abs(p.x - a.x) > 6 || Math.abs(p.z - a.z) > 6) continue;
       const lo = p.y + under(p.id), hi = p.y + PIECES[p.id].size[1], d = len(distTo(p, a.x, a.z), Math.max(0, lo - a.y, a.y - hi));
@@ -226,11 +230,11 @@ export class Works {
 
   /** Poses the ghost where the player looks and works out whether it may go there. */
   private evaluate(id: PieceId) {
-    const g = this.g, h = g.hero, a = h.aim, d = PIECES[id], [w, tall, deep] = d.size;
-    let dx = a.x - h.x, dz = a.z - h.z; const far = len(dx, dz); if (far > 14) { dx *= 14 / far; dz *= 14 / far; }
-    this.gx = h.x + dx; this.gz = h.z + dz; this.gy = g.solids.floor(this.gx, this.gz, Math.min(a.y, h.y + 3.2), 0.35); this.gyaw = angle(Math.round(h.camYaw / STEP) * STEP + this.rot);
+    const g = this.g, h = g.hero, above = g.mode === 'command', a = this.eye, d = PIECES[id], [w, tall, deep] = d.size;
+    let dx = a.x - h.x, dz = a.z - h.z; const far = len(dx, dz); if (far > 14 && !above) { dx *= 14 / far; dz *= 14 / far; }
+    this.gx = h.x + dx; this.gz = h.z + dz; this.gy = g.solids.floor(this.gx, this.gz, above ? a.y + 0.3 : Math.min(a.y, h.y + 3.2), 0.35); this.gyaw = angle(Math.round((above ? g.cmd.yaw : h.camYaw) / STEP) * STEP + this.rot);
     this.snap(id);
-    const x = this.gx, y = this.gy, z = this.gz, c = Math.cos(this.gyaw), s = Math.sin(this.gyaw), zone = g.war.near;
+    const x = this.gx, y = this.gy, z = this.gz, c = Math.cos(this.gyaw), s = Math.sin(this.gyaw), zone = above ? (g.war.zones.filter((q) => q.owner === 0 && len(x - q.p.x, z - q.p.z) <= q.p.r + 26)[0] ?? null) : g.war.near;
     if (!zone || zone.owner !== 0 || len(x - zone.p.x, z - zone.p.z) > zone.p.r + 26) { this.why = 'Construye dentro de un lugar tuyo'; return; }
     let n = 0; for (const p of this.list) if (p.zone === zone) n++; if (n >= MAX_PER_ZONE) { this.why = 'Aquí no caben más defensas'; return; }
     const ground = g.ground.y(x, z), deck = this.onDeck(x, z, y);
@@ -260,7 +264,7 @@ export class Works {
 
   private ghost(id: PieceId): T.Mesh {
     let m = this.ghosts.get(id); if (m) return m;
-    const b = new Builder(null, 0, 0, 0); MODEL[id](b); if (id === 'gate') gateDoor(b, false); if (id === 'ballista') ballistaHead(b);
+    const b = whole(id);
     const view = this.g.engine.view; m = b.mesh(view, { value: new T.Vector3(1, 1, 1) });
     // borrow the geometry only: no shadows, and a material that follows the mesh transform
     view.uncast(m); (m.material as T.Material).dispose(); (m.userData.depth as T.Material).dispose(); m.layers.disable(1);
@@ -370,7 +374,7 @@ export class Works {
 
   private preview(id: PieceId) {
     const g = this.g, m = this.ghost(id);
-    if (g.mode !== 'fight' || g.hero.dead) { m.visible = false; return; }
+    if (g.mode === 'talk' || g.hero.dead) { m.visible = false; return; }
     this.evaluate(id);
     m.visible = true; m.position.set(this.gx, this.gy, this.gz); m.rotation.y = this.gyaw;
     const ok = !this.why, size = PIECES[id].size;

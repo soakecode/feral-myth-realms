@@ -59,7 +59,20 @@ export class Hero extends Unit {
   /** The player looks out of the hero's own eyes: the view has settled there. */
   get firstEye() { return this.rig.inside && !this.dead; }
   /** Left, right, forward and back as they are seen on screen. */
-  axis() { const a = this.g.input.axis(); a[0] *= this.rig.mirror; return a; }
+  axis() { const a = this.g.input.axis(); if (this.g.mode === 'command') { a[0] = this.led2[0]; a[1] = this.led2[1]; return a; } a[0] *= this.rig.mirror; return a; }
+  /** Where they were sent from above, and whom to fight there. */
+  bid: { x: number; z: number; foe: Unit | null } | null = null; private readonly led2: [number, number] = [0, 0]; private way: Array<[number, number]> | null = null; private wayI = 0; private wayT = 0; private wayD = 0; private prize: Unit | null = null;
+  send(x: number, z: number, foe: Unit | null = null) { this.bid = { x, z, foe }; this.way = null; this.wayT = 0; this.getUp(); }
+  halt() { this.bid = null; this.way = null; this.prize = null; this.led2[0] = this.led2[1] = 0; }
+  /** Seen from above the hero walks alone: to the place they were sent, or up to a rival, and strikes back when somebody comes close. */
+  private heed(dt: number) {
+    const g = this.g, b = this.bid, L = this.led2; L[0] = L[1] = 0; this.prize = null; if (this.dead || this.rig.staging) return; if (b?.foe) { if (!b.foe.alive) { this.halt(); return; } b.x = b.foe.x; b.z = b.foe.z; }
+    const mage = this.def.id === 'arcanist'; let foe = b ? b.foe : null; if (!b) { let s = mage ? 9 : 3.2; for (const m of g.mobs) { if (!m.alive || m.side !== 1 || m.hidden || m.asleep || Math.abs(m.y - this.y) > 2) continue; const d = m.distTo(this) - m.spec.r; if (d < s) { s = d; foe = m; } } }
+    if (foe) { const d = this.distTo(foe) - foe.spec.r; if (d < (mage ? 13 : 1.9) && (!mage || g.solids.ray(this.x, this.y + 1.4, this.z, (foe.x - this.x) / d, 0, (foe.z - this.z) / d, d) > d - 1)) { this.prize = foe; this.camYaw = angle(this.camYaw + angle(this.yawTo(foe) - this.camYaw) * Math.min(1, dt * 12)); if (!this.act && Math.abs(angle(this.yawTo(foe) - this.camYaw)) < 0.4) this.queued = 0.1; return; } } if (!b) return;
+    const left = len(b.x - this.x, b.z - this.z); if (left < 0.5) { this.halt(); return; }
+    if ((this.wayT -= dt) <= 0) { const gone = this.wayD - left; if (this.way && !b.foe && Math.abs(gone) < 0.3 && left < 4) { this.halt(); return; } this.wayT = 1.5; this.wayD = left; this.way = left > 5 ? g.nav.path(this.x, this.z, b.x, b.z, 12000) : null; this.wayI = 0; }
+    const w = this.way; while (w && this.wayI < w.length && len(w[this.wayI][0] - this.x, w[this.wayI][1] - this.z) < 1.3) this.wayI++; const to = w && this.wayI < w.length ? w[this.wayI] : [b.x, b.z], dx = to[0] - this.x, dz = to[1] - this.z, d = len(dx, dz) || 1, v = Math.min(1, 0.3 + left); this.camYaw = angle(this.camYaw + angle(Math.atan2(dx, dz) - this.camYaw) * Math.min(1, dt * 9)); const s = Math.sin(this.camYaw), c = Math.cos(this.camYaw), X = (dx / d) * v, Z = (dz / d) * v; L[0] = s * Z - c * X; L[1] = s * X + c * Z;
+  }
   /** Drops whatever was being prepared. */
   settle() { this.cancel(); this.charge = 0; this.queued = 0; this.blocking = false; this.aiming = 0; this.wishX = this.wishZ = 0; }
   has(p: PowerId) { return Object.values(this.gear).some((i) => i?.power === p); }
@@ -86,7 +99,7 @@ export class Hero extends Unit {
     for (const [b, t] of this.boons) { if (t - dt > 0) this.boons.set(b, t - dt); else { this.boons.delete(b); this.refresh(); } }
     if ((this.rest -= dt) <= 0) this.stamina = Math.min(this.maxStamina, this.stamina + 30 * dt); if (this.drink > 0) this.hp = Math.min(this.max, this.hp + (this.max * 0.5 * dt) / 1.4);
     if (g.hud.gifts.on) for (const k of ['Digit1', 'Digit2', 'Digit3']) g.input.eat(k);
-    this.look(real); this.quick -= dt; if (!this.dead) this.views(real);
+    if (g.mode === 'command') this.heed(dt); this.look(real); this.quick -= dt; if (!this.dead) this.views(real);
     if (this.dead) { this.camera(dt, real); this.palms.update(dt, real); return; }
     if (this.part) this.perform(dt); else if (this.rig.staging) { this.wishX = this.wishZ = 0; this.face = null; this.turn(dt, 8); this.move(dt); } else if (this.riding) { this.ride(dt); this.arms.update(dt, real); } else if (this.seat) this.repose(dt); else { this.act2(dt, real); this.walk(dt); }
     this.step(dt); this.horse(dt);
@@ -222,6 +235,7 @@ export class Hero extends Unit {
   /** What the reticle is on. */
   private pick() {
     const g = this.g, { o, d: f, skip: back } = this.rig.sight; let best = 1e9; this.aimUnit = null;
+    if (g.mode === 'command') { const u = this.prize; if (u) { this.aimUnit = u; this.aim.set(u.x, u.y + u.tall * 0.6, u.z); } else this.aim.set(this.x + Math.sin(this.camYaw) * 10, this.y + 1, this.z + Math.cos(this.camYaw) * 10); return; }
     for (const m of g.mobs) { if (!m.alive || m.side === 0 || m.hidden) continue; const cy = m.y + m.tall * 0.55, dx = m.x - o.x, dy = cy - o.y, dz = m.z - o.z, t = dx * f.x + dy * f.y + dz * f.z; if (t < back || t > 95) continue; const ex = f.x * t - dx, ey = Math.max(0, Math.abs(f.y * t - dy) - m.tall * 0.42), ez = f.z * t - dz, r = m.spec.r + 0.12 + t * 0.012; if (ex * ex + ey * ey + ez * ez < r * r && t < best) { best = t; this.aimUnit = m; } }
     const wall = g.solids.ray(o.x, o.y, o.z, f.x, f.y, f.z, 120); if (this.aimUnit && best > wall + 1.5) { this.aimUnit = null; best = 1e9; } const t = Math.min(best, wall); this.rig.range = t; this.aim.copy(o).addScaledVector(f, t);
     if (this.aimUnit) { const u = this.aimUnit; if (this.aim.y < u.y + u.tall * 0.8) { const k = 0.55; this.aim.x += (u.x - this.aim.x) * k; this.aim.z += (u.z - this.aim.z) * k; } }

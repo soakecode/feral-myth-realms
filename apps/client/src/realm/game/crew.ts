@@ -53,7 +53,7 @@ export class Crew {
   assign(res: Res, more: boolean) {
     const g = this.g, w = g.war; if (!more) { const l = this.at(res), m = l.find((o) => o.spec.id !== 'peasant') ?? l[l.length - 1]; if (m) { const d = this.near(m.x, m.z); m.order = d ? { kind: 'hold', x: d.x + Math.random() * 3 - 1.5, z: d.z + Math.random() * 3 } : { kind: 'follow' }; m.path = null; } return; }
     let m: Mob | undefined = this.hands().filter((o) => o.order?.kind !== 'gather').sort((a, b) => a.distTo(g.hero) - b.distTo(g.hero))[0];
-    if (!m) { if (!this.room()) return; const f = w.neighbour(g.hero, 60), z = w.near?.owner === 0 ? w.near : null, p = f ? [f.x, f.z] : (z && w.spot(z, 0.5)) ?? [g.hero.x + 2, g.hero.z]; m = this.hire(f, p[0], p[1], f?.look, f?.soul.name); if (f) { g.errands.gone.add(f.soul.name); w.leave(f); } g.audio.play('recruit', 0.5); }
+    if (!m) { if (!this.room()) return; const f = w.neighbour(g.hero, 60), at = w.here, z = at?.owner === 0 ? at : null, p = f ? [f.x, f.z] : (z && w.spot(z, 0.5)) ?? [g.hero.x + 2, g.hero.z]; m = this.hire(f, p[0], p[1], f?.look, f?.soul.name); if (f) { g.errands.gone.add(f.soul.name); w.leave(f); } g.audio.play('recruit', 0.5); }
     this.send([m], res);
   }
 

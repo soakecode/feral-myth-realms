@@ -1,4 +1,5 @@
 import './story.css';
+import { gun } from './art.js';
 
 export interface Step { title: string; text: string; state: 'now' | 'done' }
 export interface JournalData { acts: Array<{ name: string; steps: Step[] }>; echoes: Array<{ title: string; text: string | null; place: string }>; voices: Array<{ name: string; text: string; got: boolean }>; people: Array<{ name: string; text: string }>; errands: Array<{ id: string; title: string; who: string; text: string; state: 'now' | 'done'; on: boolean }>; follow: (id: string) => void }
@@ -176,7 +177,7 @@ export function armory(host: HTMLElement, d: { shards: number; items: ArmsItem[]
     words.append(el('b', '', it.name), it.owned ? pips(it.level, it.max) : el('small', '', 'Sin conseguir'));
     if (it.equipped) words.append(el('small', 'a-worn', 'En uso'));
     b.setAttribute('aria-pressed', String(it === cur));
-    b.append(icon(it.icon, 'a-icon'), words);
+    b.innerHTML = gun(it.id); b.append(words);
     b.addEventListener('keydown', (e) => {
       if (e.code === 'ArrowRight' && upgrade) { e.preventDefault(); upgrade.focus(); return; }
       const to = arrows(e, buttons, i, ['ArrowUp'], ['ArrowDown']);
@@ -186,7 +187,7 @@ export function armory(host: HTMLElement, d: { shards: number; items: ArmsItem[]
   });
   list.append(...buttons);
   if (cur) {
-    info.append(el('h3', 'a-name', cur.name), el('p', '', cur.text));
+    info.innerHTML = gun(cur.id); info.append(el('h3', 'a-name', cur.name), el('p', '', cur.text));
     if (cur.stats.length) { const s = el('div', 'a-stats'); s.append(...cur.stats.map(stat)); info.append(s); }
     if (cur.traits.length) {
       const ul = el('ul', 'a-traits');

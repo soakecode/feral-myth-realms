@@ -21,7 +21,7 @@
 #hud .t-box::before{content:'';position:absolute;z-index:-1;inset:-38px -90px -44px;background:radial-gradient(closest-side,rgba(7,5,4,.6),rgba(7,5,4,.34) 55%,transparent);pointer-events:none}
 #hud .t-talk:not(.on) .t-box{pointer-events:none}
 #hud .t-head{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:0 10px;line-height:22px}
-#hud .t-name{font:700 15px/22px Cinzel,Georgia,serif;letter-spacing:.08em;color:var(--gold)}
+#hud .t-name{font:700 15px/22px Vorna,Georgia,serif;letter-spacing:.08em;color:var(--gold)}
 #hud .t-role{color:var(--ink);opacity:.72;font-size:14px}
 #hud .t-text{font-weight:500;line-height:1.38;text-wrap:balance;overflow-wrap:break-word;text-shadow:0 1px 2px #000,0 0 12px rgba(0,0,0,.75)}
 #hud .t-part{opacity:0;transition:opacity .22s ease}
@@ -51,7 +51,7 @@
 #hud .k-card.on .k-title{transition-delay:.18s}
 #hud .k-card.on .k-rule{transition-delay:.4s}
 #hud .k-card.on .k-text{transition-delay:.55s}
-#hud .k-act{font:600 clamp(13px,1.7vw,16px)/1.4 Cinzel,Georgia,serif;letter-spacing:.24em;text-transform:uppercase;color:var(--gold)}
+#hud .k-act{font:600 clamp(13px,1.7vw,16px)/1.4 Vorna,Georgia,serif;letter-spacing:.24em;text-transform:uppercase;color:var(--gold)}
 #hud .k-title{font-size:clamp(36px,7.6vw,86px);line-height:1.04;margin-top:12px;text-wrap:balance;overflow-wrap:anywhere;hyphens:auto;text-shadow:0 3px 24px rgba(0,0,0,.7)}
 #hud .k-rule{display:block;width:120px;height:1px;margin:22px auto;background:var(--gold)}
 #hud .k-text{max-width:46ch;margin:0 auto;font-size:clamp(17px,2.2vw,21px);line-height:1.55;text-wrap:pretty}
@@ -157,7 +157,7 @@
 #hud.tc .g-key{display:none}
 #hud .g-emblem{flex:none;width:clamp(44px,8vh,64px);height:clamp(44px,8vh,64px);fill:none;stroke:var(--tone);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 #hud .g-words{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;max-width:100%;overflow-wrap:anywhere;hyphens:auto}
-#hud .g-beast{font:600 12px/1.2 Cinzel,Georgia,serif;letter-spacing:.16em;text-transform:uppercase;color:var(--tone)}
+#hud .g-beast{font:600 12px/1.2 Vorna,Georgia,serif;letter-spacing:.16em;text-transform:uppercase;color:var(--tone)}
 #hud .g-name{display:flex;align-items:center;justify-content:center;gap:6px;max-width:100%;font-size:17px;line-height:1.2}
 #hud .g-name span{min-width:0}
 #hud .g-icon{flex:none;width:18px;height:18px;fill:none;stroke:var(--gold);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}

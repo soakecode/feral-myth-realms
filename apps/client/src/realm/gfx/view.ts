@@ -473,7 +473,7 @@ export class View {
       const c = this.chain[i], u = P.down.uniforms;
       u.uT.value = src.texture;
       u.uP.value.set(0.5 / c.width, 0.5 / c.height).multiplyScalar(i ? 1 : 0.75);
-      u.uFirst.value = i ? 0 : 1;
+      u.uFirst.value = i ? 0 : 1; u.uBar.value = this.band ? this.band + 2 / this.now.height : 0;
       this.fs(P.down, c, true);
       src = c;
     }
@@ -484,7 +484,7 @@ export class View {
       u.uK.value = 1.15;
       this.fs(P.up, this.chain[i - 1], true);
     }
-    const N = P.meter.uniforms; N.uT.value = this.now.texture; N.uWas.value = this.eye[0].texture; N.uK.value = near && this.felt ? 1 - Math.exp(-dt * 2.2) : 1; this.fs(P.meter, this.eye[1], true); this.eye.reverse(); this.felt = true;
+    const N = P.meter.uniforms; N.uBar.value = this.band ? this.band + 2 / this.now.height : 0; N.uT.value = this.now.texture; N.uWas.value = this.eye[0].texture; N.uK.value = near && this.felt ? 1 - Math.exp(-dt * 2.2) : 1; this.fs(P.meter, this.eye[1], true); this.eye.reverse(); this.felt = true;
     F.uEye.value = this.eye[0].texture; F.uT.value = this.now.texture;
     F.uB.value = this.chain[0].texture;
     F.uExp.value = g.exposure * this.iris; F.uHurt.value = g.hurt; F.uFade.value = g.fade; F.uSat.value = g.saturation; F.uShade.value = g.shade; F.uFocusK.value = g.focus;

@@ -71,7 +71,7 @@ export async function stage(canvas: HTMLCanvasElement, wait: Promise<Parts>) {
       attract(dt); if (settled && !chart.ready) chart.paint(3); if (!settled || (++idle % 6 === 0 && game.war.dressed())) return; if ((idle % 2 || !game.foci.idle()) && idle % 12 === 0 && full && !E.cast.idle()) { keep(cast.parts, kept); cast.rehearse(); } return;
     }
     if (++idle % 40 === 0 && game.calm > 4) { cast.rehearse(); if (idle % 2400 === 0) keep(cast.parts, kept); } else if (idle % 3 === 1 && game.calm > 4 && raw < 0.019) game.foci.idle(); // movements nobody has made yet, and foci nobody has held: only while frames come on time
-    if (!chart.ready) { chart.from = game.hero.z; chart.paint(4); } if (!game.paused) game.update(dt); hud!.update(dt); game.input.flush(); if (game.paused && ++skip % 2) return; E.frame(game.paused ? 0.0001 : raw, game.focus);
+    if (!chart.ready) { chart.from = game.hero.z; chart.paint(4); } if (!game.paused) game.update(dt); hud!.update(dt); game.input.flush(); if (game.paused && ++skip % 2) return; if (game.paused && game.posing) game.pose(Math.min(0.05, raw * 2)); E.frame(game.paused ? 0.0001 : raw, game.focus);
     if (SETTINGS.quality === 'auto' && !game.paused) { tired = V.strained ? tired + raw : 0; fresh = V.rested && !moved && game.calm > 4 ? fresh + raw : 0; const at = LADDER.indexOf(V.tier), to = tired > 5 ? at - 1 : fresh > 20 ? Math.max(at, Math.min(at + 1, top)) : at;
       // up only once a visit, so that it does not come and go; and what a busy processor made it give up is not remembered
       if (to !== at && to >= 0) { if (to > at || V.clock.ms > V.spec.room * 0.8) settle(LADDER[to]); tired = fresh = 0; moved = true; void V.setTier(LADDER[to]); } }

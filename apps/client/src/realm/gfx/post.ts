@@ -134,9 +134,9 @@ void main(){vec4 c=texture(uT,vUv);float cs=abs(c.a)*uMax,near=max(0.,-c.a),tot=
   o=vec4(s/tot,max(near,max(0.,c.a)));}`, { uT: tex(), uTick: U.uTick, uP: v2(), uMax: { value: 9 } });
 
 // ---- glow ------------------------------------------------------------------------------------------
-export const glowDown = () => pass(`uniform sampler2D uT;uniform vec2 uP;uniform float uFirst;${KEPT}
-vec3 g(vec2 d){vec3 c=texture(uT,vUv+d*uP).rgb;if(uFirst>.5){c=min(unpack(c),vec3(24.));float l=max(c.r,max(c.g,c.b));c*=smoothstep(.85,2.2,l);c/=1.+l*.06;}return c;}
-void main(){o=vec4((g(vec2(-1.,-1.))+g(vec2(1.,-1.))+g(vec2(-1.,1.))+g(vec2(1.,1.)))*.25,1.);}`, { uT: tex(), uP: v2(), uFirst: { value: 0 } });
+export const glowDown = () => pass(`uniform sampler2D uT;uniform vec2 uP;uniform float uFirst,uBar;${KEPT}
+vec3 g(vec2 d){vec2 q=vUv+d*uP;if(uFirst>.5)q.y=clamp(q.y,uBar,1.-uBar);vec3 c=texture(uT,q).rgb;if(uFirst>.5){c=min(unpack(c),vec3(24.));float l=max(c.r,max(c.g,c.b));c*=smoothstep(.85,2.2,l);c/=1.+l*.06;}return c;}
+void main(){o=vec4((g(vec2(-1.,-1.))+g(vec2(1.,-1.))+g(vec2(-1.,1.))+g(vec2(1.,1.)))*.25,1.);}`, { uT: tex(), uP: v2(), uFirst: { value: 0 }, /** What the bars of a scene hide was never painted: none of it may shine into the rest. */ uBar: { value: 0 } });
 export const glowUp = () => pass(`uniform sampler2D uT;uniform vec2 uP;uniform float uK;
 void main(){vec3 c=texture(uT,vUv).rgb*4.;for(int i=0;i<4;i++){vec2 d=vec2(i<2?-1.:1.,(i&1)==0?-1.:1.);c+=texture(uT,vUv+d*uP).rgb*2.+texture(uT,vUv+vec2(d.x,0.)*uP*1.4).rgb*.5+texture(uT,vUv+vec2(0.,d.y)*uP*1.4).rgb*.5;}o=vec4(c/16.*uK,1.);}`,
 { uT: tex(), uP: v2(), uK: { value: 1 } }, { blending: T.AdditiveBlending, transparent: true });
@@ -214,12 +214,12 @@ void main(){
 
 // ---- print -----------------------------------------------------------------------------------------------
 /** What an eye makes of the picture: the light in it on average, felt at a few points that wander over it and remembered for a while. From -10 to 6 stops, in two bytes. */
-export const meter = () => pass(/* glsl */ `uniform sampler2D uT,uWas;uniform float uK,uTick;${KEPT}
+export const meter = () => pass(/* glsl */ `uniform sampler2D uT,uWas;uniform float uK,uTick,uBar;${KEPT}
 void main(){
   vec2 w=texelFetch(uWas,ivec2(0),0).rg,j=fract(uTick*vec2(.7548777,.5698403));float s=0.,n=0.;
-  for(int y=0;y<5;y++)for(int x=0;x<7;x++){vec2 q=(vec2(x,y)+fract(j+vec2(y,x)*.37))/vec2(7.,5.);float g=1.-1.1*dot(q-.5,q-.5);s+=g*sqrt(min(dot(unpack(textureLod(uT,q,0.).rgb),vec3(.21,.72,.07)),9.));n+=g;}
+  for(int y=0;y<5;y++)for(int x=0;x<7;x++){vec2 q=(vec2(x,y)+fract(j+vec2(y,x)*.37))/vec2(7.,5.);q.y=mix(uBar,1.-uBar,q.y);float g=1.-1.1*dot(q-.5,q-.5);s+=g*sqrt(min(dot(unpack(textureLod(uT,q,0.).rgb),vec3(.21,.72,.07)),9.));n+=g;}
   float a=mix(w.x*255.+w.y,(max(-10.,2.*log2(s/n+1e-4))+10.)*15.9375,uK);o=vec4(floor(a)/255.,fract(a),0.,1.);
-}`, { uT: tex(), uWas: tex(), uK: { value: 1 }, uTick: U.uTick });
+}`, { uT: tex(), uWas: tex(), uK: { value: 1 }, uTick: U.uTick, uBar: { value: 0 } });
 /** The gathered picture on film, at screen size: glow, ACES curve and grade. */
 export const finish = () => pass(/* glsl */ `uniform sampler2D uT,uB;uniform vec2 uP;uniform float uHurt,uFade,uTime,uSat,uSharp,uFocusK,uFringe,uGlowK,uShade;flat in float vOpen;${KEPT}
 vec3 aces(vec3 c){ // RRT + ODT fit by Stephen Hill
